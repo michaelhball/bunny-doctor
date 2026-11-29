@@ -1,0 +1,189 @@
+import AppKit
+import Foundation
+import Security
+import UserNotifications
+
+struct Profile: Codable, Identifiable, Equatable {
+    var id = UUID()
+    var name = ""
+    var bookingURL = ""
+    var availabilityURL = ""
+    var fixed = false
+    var days = 14
+    var startDate = Day.string(Date())
+    var endDate = Day.string(Calendar.current.date(byAdding: .day, value: 14, to: Date())!)
+    var notice = 0
+    var interval = 15
+    var enabled = false
+    var campaign = UUID().uuidString
+    var mail = false
+    var host = "smtp.gmail.com"
+    var port = 465
+    var username = ""
+    var recipient = ""
+    var checked: Date?
+    var result: String?
+    var ok: Bool?
+    var failures: Int?
+    var kind: String?
+}
+
+enum Day {
+    static var formatter: DateFormatter {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = .current
+        f.dateFormat = "yyyy-MM-dd"
+        return f
+    }
+    static func string(_ date: Date) -> String { formatter.string(from: date) }
+}
+
+struct AppFailure: LocalizedError {
+    var errorDescription: String?
+    init(_ message: String) { errorDescription = message }
+}
+
+enum Password {
+    static func query(_ p: Profile) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: "migs-doctolib.menu." + p.id.uuidString + "." + p.host.lowercased(),
+         kSecAttrAccount as String: p.username]
+    }
+    static func read(_ p: Profile) throws -> String {
+        var q = query(p)
+        q[kSecReturnData as String] = true
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(q as CFDictionary, &item)
+        guard status == errSecSuccess, let data = item as? Data,
+              let value = String(data: data, encoding: .utf8) else {
+            throw AppFailure("Email password unavailable in Keychain. Open this config’s email settings.")
+        }
+        return value
+    }
+    static func save(_ value: String, for p: Profile) throws {
+        let q = query(p)
+        let fields = [kSecValueData as String: Data(value.utf8)]
+        var code = SecItemUpdate(q as CFDictionary, fields as CFDictionary)
+        if code == errSecItemNotFound {
+            var entry = q.merging(fields) { _, new in new }
+            entry[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+            code = SecItemAdd(entry as CFDictionary, nil)
+        }
+        guard code == errSecSuccess else { throw AppFailure("Keychain could not save the email password (\(code)).") }
+    }
+}
+
+struct Event: Codable { let title: String; let message: String; let profile: UUID }
+struct Reply: Codable { let ok: Bool; var message: String?; var kind: String?; var failures: Int? }
+struct Request: Encodable { let command: String; let profile: Profile; let password: String? }
+
+enum Engine {
+    static func run(_ command: String, _ profile: Profile, password: String? = nil) async throws -> Reply {
+        try await Task.detached {
+            guard let resources = Bundle.main.resourceURL else { throw AppFailure("App resources are missing.") }
+            let secret = try (command != "validate" && profile.mail) ? (password ?? Password.read(profile)) : nil
+            let data = try JSONEncoder().encode(Request(command: command, profile: profile, password: secret))
+            let proc = Process(), input = Pipe(), output = Pipe()
+            proc.executableURL = resources.appendingPathComponent("python/bin/python3")
+            proc.arguments = ["-I", "-B", resources.appendingPathComponent("checker/bridge.py").path]
+            proc.standardInput = input
+            proc.standardOutput = output
+            proc.standardError = FileHandle.nullDevice
+            try proc.run()
+            try input.fileHandleForWriting.write(contentsOf: data)
+            try input.fileHandleForWriting.close()
+            let response = output.fileHandleForReading.readDataToEndOfFile()
+            proc.waitUntilExit()
+            guard proc.terminationStatus == 0 else { throw AppFailure("The bundled checker could not run.") }
+            return try JSONDecoder().decode(Reply.self, from: response)
+        }.value
+    }
+}
+
+@MainActor final class Store: ObservableObject {
+    @Published var profiles: [Profile] = []
+    @Published var busy = Set<UUID>()
+    @Published var problem: String?
+    @Published var selection: UUID?
+    let file: URL
+    private var timer: Timer?
+    private var healthyStorage = true
+
+    init() {
+        let parent = FileManager.default.homeDirectoryForCurrentUser
+            .appendingPathComponent("Library/Application Support/Migs Doctolib")
+        file = parent.appendingPathComponent("profiles.json")
+        do {
+            try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true,
+                                                    attributes: [.posixPermissions: 0o700])
+            if FileManager.default.fileExists(atPath: file.path) {
+                profiles = try JSONDecoder().decode([Profile].self, from: Data(contentsOf: file))
+            }
+        } catch {
+            healthyStorage = false
+            problem = "Could not load saved configs: " + error.localizedDescription
+        }
+        selection = profiles.first?.id
+    }
+
+    func persist(_ next: [Profile]) throws {
+        guard healthyStorage else { throw AppFailure("Resolve the saved-config error before editing.") }
+        let bytes = try JSONEncoder().encode(next)
+        try bytes.write(to: file, options: .atomic)
+        profiles = next
+    }
+    func put(_ p: Profile) throws {
+        var next = profiles
+        if let i = next.firstIndex(where: { $0.id == p.id }) { next[i] = p } else { next.append(p) }
+        try persist(next)
+    }
+    func begin() {
+        timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
+            Task { @MainActor in self.tick() }
+        }
+        tick()
+    }
+    func tick() {
+        for p in profiles where p.enabled && Date().timeIntervalSince(p.checked ?? .distantPast) >= Double(p.interval) * 60 {
+            check(p)
+        }
+    }
+    func toggle(_ old: Profile) {
+        guard !busy.contains(old.id) else { return }
+        var p = old
+        p.enabled.toggle()
+        if p.enabled { p.campaign = UUID().uuidString; p.checked = nil; p.result = nil; p.ok = nil; p.failures = 0; p.kind = nil }
+        do {
+            try put(p)
+            if p.enabled {
+                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+                check(p)
+            }
+        } catch { problem = error.localizedDescription }
+    }
+    func check(_ p: Profile) {
+        guard !busy.contains(p.id) else { return }
+        busy.insert(p.id)
+        Task {
+            defer { busy.remove(p.id) }
+            do {
+                let result = try await Engine.run("check", p)
+                try finished(p, result)
+            } catch {
+                do { try finished(p, Reply(ok: false, message: error.localizedDescription, kind: "app")) }
+                catch { problem = error.localizedDescription }
+            }
+        }
+    }
+    private func finished(_ p: Profile, _ reply: Reply) throws {
+        guard var latest = profiles.first(where: { $0.id == p.id }) else { return }
+        latest.checked = Date()
+        latest.result = reply.message
+        latest.ok = reply.ok
+        latest.failures = reply.ok ? 0 : (latest.failures ?? 0) + 1
+        latest.kind = reply.kind
+        try put(latest)
+    }
+}
