@@ -64,6 +64,9 @@ def configure(path):
             raise ValueError("Another setup already created this configuration.")
         save(path, config)
     print(f"Saved {path}. Calendar filters: {json.dumps(filters)}")
+    if input("Set up email and send yourself a test message now? [y/N]: ").strip().lower() in ("y", "yes"):
+        setup_email(path)
+    print("Run check for one lookup, or watch for continuous monitoring.")
 
 
 def validate(c):
@@ -101,6 +104,36 @@ def lock(path):
         yield
 
 
+def keychain_service(email):
+    return "migs-doctolib-smtp:" + email["host"]
+
+
+def setup_email(path):
+    load(path)  # Require a configured profile before starting.
+    host = input("SMTP host [smtp.gmail.com]: ").strip() or "smtp.gmail.com"
+    port = int(input("Implicit TLS port [465]: ").strip() or "465")
+    username = input("SMTP username / sender email: ").strip()
+    recipient = input(f"Send alerts to [{username}]: ").strip() or username
+    if not username or not recipient:
+        raise ValueError("Email addresses are required.")
+    email = dict(host=host, port=port, username=username, to=recipient)
+    if not os.getenv("MIGS_DOCTOLIB_SMTP_PASSWORD"):
+        if sys.platform != "darwin":
+            raise ValueError("Set MIGS_DOCTOLIB_SMTP_PASSWORD in your environment and rerun setup-email.")
+        print("For Gmail, enable 2-Step Verification and create an app password at")
+        print("https://myaccount.google.com/apppasswords (enter it without spaces).")
+        print("macOS Keychain will prompt for your SMTP password.")
+        subprocess.run(["/usr/bin/security", "add-generic-password", "-U", "-s",
+                        keychain_service(email), "-a", username, "-w"], check=True)
+    deliver({"email": email, "desktop": False}, "migs-doctolib email test",
+            "Your appointment monitor can send alerts to this address.")
+    with lock(path):
+        config = load(path)
+        config["email"] = email
+        save(path, config)
+    print(f"Test email accepted by {host}. Email alerts enabled for {recipient}.")
+
+
 def deliver(c, subject, message):
     if c["desktop"]:
         script = """on run args
@@ -117,7 +150,7 @@ end run"""
         password = os.environ.get("MIGS_DOCTOLIB_SMTP_PASSWORD")
         if not password and sys.platform == "darwin":
             found = subprocess.run(["/usr/bin/security", "find-generic-password", "-s",
-                                    "migs-doctolib-smtp", "-a", email["username"], "-w"],
+                                    keychain_service(email), "-a", email["username"], "-w"],
                                    capture_output=True, text=True, timeout=15)
             if found.returncode == 0:
                 password = found.stdout.rstrip("\n")
@@ -189,11 +222,14 @@ def check(path, c):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
-    parser.add_argument("command", choices=["init", "check", "watch", "status"])
+    parser.add_argument("command", choices=["init", "setup-email", "check", "watch", "status"])
     args = parser.parse_args()
     path = args.config.expanduser().resolve()
     if args.command == "init":
         configure(path)
+        return 0
+    if args.command == "setup-email":
+        setup_email(path)
         return 0
     if args.command == "status":
         state = private_dir(path) / "state.json"
@@ -213,5 +249,5 @@ if __name__ == "__main__":
         sys.exit(main())
     except KeyboardInterrupt:
         sys.exit(130)
-    except (OSError, ValueError, KeyError) as error:
+    except (OSError, ValueError, KeyError, subprocess.SubprocessError) as error:
         sys.exit(str(error))
