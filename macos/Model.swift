@@ -128,16 +128,27 @@ enum Engine {
     }
 }
 
+enum AlertPermission {
+    case unknown, requesting, allowed, unavailable
+}
+
 @MainActor final class Store: ObservableObject {
     @Published var profiles: [Profile] = []
     @Published var busy = Set<UUID>()
+    @Published private(set) var alertPermission = AlertPermission.unknown
+    private let requestPermission: () async -> Bool
+    private let runCheck: (Profile) async throws -> Reply
     @Published var problem: String?
     @Published var selection: UUID?
     let file: URL
     private var timer: Timer?
     private var healthyStorage = true
 
-    init(directory: URL? = nil) {
+    init(directory: URL? = nil, requestPermission: @escaping () async -> Bool = {
+        (try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])) ?? false
+    }, runCheck: @escaping (Profile) async throws -> Reply = { try await Engine.run("check", $0) }) {
+        self.requestPermission = requestPermission
+        self.runCheck = runCheck
         let parent = directory ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Migs Doctolib")
         file = parent.appendingPathComponent("profiles.json")
@@ -180,29 +191,45 @@ enum Engine {
         timer = Timer.scheduledTimer(withTimeInterval: 15, repeats: true) { _ in
             Task { @MainActor in self.tick() }
         }
-        tick()
+        if profiles.contains(where: { $0.enabled }) { prepareAlerts() }
     }
     func tick() {
-        for p in profiles where p.enabled && Date().timeIntervalSince(p.checked ?? .distantPast) >= Double(p.interval) * 60 {
-            check(p)
+        for p in profiles where p.enabled && (p.mail || alertPermission == .allowed) {
+            if Date().timeIntervalSince(p.checked ?? .distantPast) >= Double(p.interval) * 60 { check(p) }
         }
     }
+    private func prepareAlerts() {
+        if alertPermission != .requesting {
+            alertPermission = .requesting
+            Task {
+                let allowed = await requestPermission()
+                alertPermission = allowed ? .allowed : .unavailable
+                if !allowed { pauseWithoutAlertChannel() }
+                tick()
+            }
+        }
+        tick() // Email can deliver matches while the macOS prompt is open.
+    }
+    private func pauseWithoutAlertChannel() {
+        var next = profiles
+        for i in next.indices where next[i].enabled && !next[i].mail {
+            next[i].enabled = false
+        }
+        guard next != profiles else { return }
+        do { try persist(next) } catch { problem = error.localizedDescription }
+    }
+    func saveSettings(_ profile: Profile) throws {
+        var p = profile
+        if alertPermission == .unavailable && !p.mail { p.enabled = false }
+        try put(p)
+    }
     func toggle(_ old: Profile) {
-        guard !busy.contains(old.id) else { return }
-        var p = old
+        guard !busy.contains(old.id), var p = profiles.first(where: { $0.id == old.id }) else { return }
         p.enabled.toggle()
         if p.enabled { p.campaign = UUID().uuidString; p.checked = nil; p.result = nil; p.ok = nil; p.failures = 0; p.kind = nil }
         do {
             try put(p)
-            if p.enabled {
-                busy.insert(p.id)
-                let id = p.id
-                Task {
-                    _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
-                    busy.remove(id)
-                    if let current = profiles.first(where: { $0.id == id && $0.enabled }) { check(current) }
-                }
-            }
+            if p.enabled { prepareAlerts() }
         } catch { problem = error.localizedDescription }
     }
     func check(_ p: Profile) {
@@ -211,7 +238,7 @@ enum Engine {
         Task {
             defer { busy.remove(p.id) }
             do {
-                let result = try await Engine.run("check", p)
+                let result = try await runCheck(p)
                 try finished(p, result)
             } catch {
                 do { try finished(p, Reply(ok: false, message: error.localizedDescription, kind: "app")) }

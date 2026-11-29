@@ -102,7 +102,7 @@ struct Editor: View {
                     if !password.isEmpty { try Password.save(secret, for: p) }
                 }
                 if let live { p.copyMonitoringState(from: live) }
-                try store.put(p); password = ""; draft = p; saved(p.id)
+                try store.saveSettings(p); password = ""; draft = p; saved(p.id)
                 feedback = testEmail ? "Test email sent. Settings saved." : "Settings saved."
             } catch { feedback = error.localizedDescription }
         }
@@ -112,6 +112,13 @@ struct Editor: View {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text(live?.name ?? "New config").font(.title.bold())
+                    if live?.enabled == true && live?.mail == false && store.alertPermission == .requesting {
+                        Text("Waiting for notification permission. Choose Allow in the macOS prompt, or pause this search.")
+                            .font(.callout)
+                    } else if live != nil && live?.mail == false && store.alertPermission == .unavailable {
+                        Text("To start monitoring, allow notifications in System Settings or enable email below.")
+                            .font(.callout)
+                    }
                     if let last = live?.checked {
                         Text("Last checked \(last.formatted(date: .abbreviated, time: .shortened)) · \(live?.result ?? "")")
                             .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
@@ -120,7 +127,7 @@ struct Editor: View {
                 if let live {
                     Button(live.enabled ? "Pause" : "Start monitoring") { store.toggle(live) }
                         .disabled(busy || !live.enabled && (draft.hasEdits(comparedTo: live) || !password.isEmpty))
-                        .help("Save edited settings before starting a search.")
+                        .help(live.enabled ? "Pause this search." : "Save edited settings before starting a search.")
                 }
             }.padding()
             Divider()
