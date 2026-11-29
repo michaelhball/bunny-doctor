@@ -11,6 +11,7 @@ import os
 from pathlib import Path
 import smtplib
 import ssl
+import stat
 import subprocess
 import sys
 import tempfile
@@ -23,12 +24,26 @@ from availability import ENDPOINT, calendar_filters, matching_slots
 DEFAULT_CONFIG = Path.home() / ".config/migs-doctolib/config.json"
 
 
+def ensure_private_directory(directory):
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
+    info = directory.lstat()
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.getuid()
+            or info.st_mode & 0o022):
+        raise ValueError(f"Use a directory you own that others cannot write to: {directory}")
+
+
 def load(path):
-    return json.loads(path.read_text())
+    # Inspect the opened file before reading SMTP settings from it.
+    with open(path, opener=lambda name, flags: os.open(name, flags | os.O_NOFOLLOW | os.O_NONBLOCK)) as src:
+        info = os.fstat(src.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid()
+                or info.st_mode & 0o022):
+            raise ValueError(f"Expected a regular file you own without shared write permissions: {path}")
+        return json.load(src)
 
 
 def save(path, data):
-    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    ensure_private_directory(path.parent)
     with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as temp:
         try:
             json.dump(data, temp, indent=2, ensure_ascii=False)
@@ -98,7 +113,9 @@ def private_dir(path):
 @contextmanager
 def lock(path):
     directory = private_dir(path)
-    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    ensure_private_directory(path.parent)
+    ensure_private_directory(directory)
+    directory.chmod(0o700)
     with (directory / "run.lock").open("a") as handle:
         fcntl.flock(handle, fcntl.LOCK_EX)
         yield
@@ -224,7 +241,8 @@ def main():
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     parser.add_argument("command", choices=["init", "setup-email", "check", "watch", "status"])
     args = parser.parse_args()
-    path = args.config.expanduser().resolve()
+    path = args.config.expanduser().absolute()
+    ensure_private_directory(path.parent)
     if args.command == "init":
         configure(path)
         return 0

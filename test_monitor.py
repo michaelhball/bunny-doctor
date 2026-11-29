@@ -89,6 +89,26 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(monitor.load(self.path)["email"]["to"], "user@example.org")
         self.assertNotIn("unit-test-only", self.path.read_text())
 
+    def test_network_response_limit(self):
+        from unittest.mock import MagicMock
+        opener = MagicMock()
+        response = opener.open.return_value.__enter__.return_value
+        response.read.return_value = b" " * (api.MAX_CALENDAR_BYTES + 1)
+        with patch.object(api, "build_opener", return_value=opener), self.assertRaises(ValueError):
+            api.fetch_window({}, date.today(), 2)
+        response.read.assert_called_once_with(api.MAX_CALENDAR_BYTES + 1)
+        self.assertIsNone(api.CalendarRedirectHandler().redirect_request(None, None, 302, "", {}, ""))
+
+    def test_shared_write_permissions_rejected(self):
+        self.path.chmod(0o666)
+        with self.assertRaises(ValueError):
+            monitor.load(self.path)
+        self.path.chmod(0o600)
+        directory = monitor.private_dir(self.path)
+        directory.chmod(0o777)
+        with self.assertRaises(ValueError), monitor.lock(self.path):
+            pass
+
     def test_launch_agent(self):
         job=plistlib.loads(plistlib.dumps(mac_service.definition(self.path,15)))
         self.assertEqual(job["ProgramArguments"][-3:],["--config",str(self.path),"check"])

@@ -4,13 +4,24 @@ import re
 from datetime import date, datetime, time, timedelta, timezone
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
-from urllib.request import Request, urlopen
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 from zoneinfo import ZoneInfo
 
 ENDPOINT = "https://www.doctolib.de/availabilities.json"
 
 
+MAX_CALENDAR_BYTES = 2 * 1024 * 1024
+
+
+class CalendarRedirectHandler(HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        # Calendar lookups have a fixed origin and path.
+        return None
+
+
 def public_url(url):
+    if url != url.strip() or any(ord(char) < 32 or ord(char) == 127 for char in url):
+        raise ValueError("The booking URL must not contain whitespace or control characters.")
     parts = urlsplit(url)
     if (parts.scheme != "https" or parts.netloc != "www.doctolib.de"
             or parts.fragment):
@@ -66,9 +77,13 @@ def fetch_window(params, start, days):
     request = Request(ENDPOINT + "?" + query, headers={
         "Accept": "application/json", "User-Agent": "migs-doctolib/1.0"})
     try:
-        with urlopen(request, timeout=25) as response:
-            return json.load(response)
+        with build_opener(CalendarRedirectHandler()).open(request, timeout=25) as response:
+            body = response.read(MAX_CALENDAR_BYTES + 1)
+            if len(body) > MAX_CALENDAR_BYTES:
+                raise ValueError("Doctolib calendar response exceeded the size limit.")
+            return json.loads(body)
     except HTTPError as error:
+        error.close()
         if error.code in (403, 429):
             raise RuntimeError(f"Doctolib returned HTTP {error.code}. Availability is unknown.") from error
         raise
