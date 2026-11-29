@@ -1,0 +1,99 @@
+import io
+import json
+import os
+import plistlib
+import tempfile
+import unittest
+from contextlib import redirect_stderr, redirect_stdout
+from datetime import date, datetime
+from pathlib import Path
+from unittest.mock import patch
+
+import availability as api
+import mac_service
+import monitor
+
+BOOKING = ("https://www.doctolib.de/test/booking/availabilities?placeId=practice-1"
+           "&motiveIds%5B%5D=2&agenda_ids%5B%5D=3&insuranceSector=private&isNewPatient=true")
+PUBLIC = api.ENDPOINT + "?visit_motive_ids=2&agenda_ids=3&practice_ids=1&insurance_sector=private&limit=7"
+
+
+class MonitorTests(unittest.TestCase):
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.path = Path(directory.name) / "config.json"
+        self.enterContextCompat(redirect_stdout(io.StringIO()))
+        self.enterContextCompat(redirect_stderr(io.StringIO()))
+        with patch("builtins.input", side_effect=["Clinic", BOOKING, PUBLIC, "", "", "n"]):
+            monitor.configure(self.path)
+        self.c = monitor.load(self.path)
+
+    def enterContextCompat(self, context):
+        context.__enter__()
+        self.addCleanup(context.__exit__, None, None, None)
+
+    def test_capture_filters_for_different_insurance(self):
+        self.assertEqual(api.calendar_filters(BOOKING)["new_patient"], "true")
+        self.assertEqual(api.calendar_filters(BOOKING.replace("private", "public"))["insurance_sector"], "public")
+        self.assertNotIn("limit", self.c["filters"])
+        with self.assertRaises(ValueError):
+            api.calendar_filters(BOOKING.split("&agenda_ids")[0])
+        with self.assertRaises(ValueError):
+            api.calendar_filters(BOOKING, PUBLIC + "&token=example")
+
+    def test_fixed_dates_boundaries_and_exclusions(self):
+        self.c.update(date_range={"start":"2027-03-28","end":"2027-04-13"},
+                      excluded_dates=["2027-03-30"])
+        first = {"availabilities":[{"date": d, "slots":[d + "T12:00:00+02:00"]}
+                                  for d in ("2027-03-28", "2027-03-30")]}
+        second = {"availabilities":[{"date":"2027-04-13","slots":["2027-04-13T23:59:00+02:00"]}]}
+        with patch.object(api,"fetch_window", side_effect=[first,second]) as fetch:
+            slots = api.matching_slots(self.c,datetime.fromisoformat("2027-03-20T08:00:00+01:00"))
+        self.assertEqual(len(slots),2)
+        self.assertEqual([c.args[1:] for c in fetch.call_args_list],
+                         [(date(2027,3,28),15),(date(2027,4,12),2)])
+
+    def test_rolling_window(self):
+        self.c.update(window_days=1,include_today=False)
+        result = {"availabilities":[{"date":"2027-01-05","slots":["2027-01-05T09:00:00+01:00",
+                                                                  "2027-01-05T09:01:00+01:00"]}]}
+        with patch.object(api,"fetch_window",return_value=result):
+            slots=api.matching_slots(self.c,datetime.fromisoformat("2027-01-04T09:00:00+01:00"))
+        self.assertEqual(len(slots),1)
+        self.assertEqual(slots[0].hour,8)
+
+    def test_failed_delivery_retries_and_earlier_only(self):
+        a,b=[datetime.fromisoformat(f"2027-01-0{day}T09:00:00+00:00") for day in (5,6)]
+        with patch.object(monitor,"matching_slots",side_effect=[[b],[b],[b],[a,b]]), \
+                patch.object(monitor,"deliver",side_effect=[OSError("offline"),None,None,None]) as send:
+            self.assertFalse(monitor.check(self.path,self.c))
+            for _ in range(3):
+                self.assertTrue(monitor.check(self.path,self.c))
+            self.assertEqual(send.call_count,4)
+        state=monitor.load(monitor.private_dir(self.path)/"state.json")
+        self.assertEqual(state["earliest"],a.isoformat())
+
+    def test_invalid_response_is_error(self):
+        with patch.object(api,"fetch_window",return_value={"error":"unavailable"}), patch.object(monitor,"deliver"):
+            self.assertFalse(monitor.check(self.path,self.c))
+        self.assertEqual(monitor.load(monitor.private_dir(self.path)/"state.json")["status"],"error")
+
+    def test_setup_email(self):
+        with patch.dict(os.environ, MIGS_DOCTOLIB_SMTP_PASSWORD="unit-test-only"), \
+                patch("builtins.input",side_effect=["","","user@example.org",""]), \
+                patch("monitor.smtplib.SMTP_SSL") as smtp:
+            monitor.setup_email(self.path)
+        smtp.return_value.__enter__.return_value.send_message.assert_called_once()
+        self.assertEqual(monitor.load(self.path)["email"]["to"], "user@example.org")
+        self.assertNotIn("unit-test-only", self.path.read_text())
+
+    def test_launch_agent(self):
+        job=plistlib.loads(plistlib.dumps(mac_service.definition(self.path,15)))
+        self.assertEqual(job["ProgramArguments"][-3:],["--config",str(self.path),"check"])
+        self.assertEqual(job["StartInterval"],900)
+        self.assertNotEqual(job["Label"],mac_service.definition(self.path.with_name("other.json"),15)["Label"])
+
+
+if __name__ == "__main__":
+    unittest.main()
