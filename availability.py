@@ -52,7 +52,10 @@ def calendar_filters(booking_url, availability_url=None):
             if value := values(key, alias):
                 params[key] = value
         params = {k: v for k, v in params.items() if v}
-    for key in ("practice_ids", "agenda_ids", "visit_motive_ids"):
+    required = ["agenda_ids", "visit_motive_ids"]
+    if not availability_url or "practice_ids" in params:
+        required.append("practice_ids")
+    for key in required:
         if not re.fullmatch(r"[0-9]+(,[0-9]+)*", params.get(key, "")):
             raise ValueError(f"Missing or invalid {key}. Supply the calendar's public availability URL.")
     return params

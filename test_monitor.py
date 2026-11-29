@@ -37,6 +37,7 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual(api.calendar_filters(BOOKING)["new_patient"], "true")
         self.assertEqual(api.calendar_filters(BOOKING.replace("private", "public"))["insurance_sector"], "public")
         self.assertNotIn("limit", self.c["filters"])
+        self.assertNotIn("practice_ids", api.calendar_filters(BOOKING, PUBLIC.replace("&practice_ids=1","")))
         with self.assertRaises(ValueError):
             api.calendar_filters(BOOKING.split("&agenda_ids")[0])
         with self.assertRaises(ValueError):
