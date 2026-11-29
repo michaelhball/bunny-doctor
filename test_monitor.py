@@ -47,6 +47,25 @@ class MonitorTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             api.calendar_filters(BOOKING, PUBLIC + "&token=example")
 
+    def test_resolve_incomplete_calendar_from_its_public_requests(self):
+        booking = BOOKING.replace("&agenda_ids%5B%5D=3", "")
+        with self.assertRaises(api.IncompleteCalendar):
+            api.resolve_calendar(booking, [])
+        matched = api.resolve_calendar(booking, [PUBLIC.replace("visit_motive_ids=2", "visit_motive_ids=99"),
+                                                PUBLIC, PUBLIC.replace("limit=7", "limit=8")])
+        self.assertEqual(api.calendar_filters(booking, matched), api.calendar_filters(BOOKING, PUBLIC))
+        with self.assertRaisesRegex(ValueError, "Several calendars"):
+            api.resolve_calendar(booking, [PUBLIC, PUBLIC.replace("agenda_ids=3", "agenda_ids=4")])
+        with self.assertRaises(api.IncompleteCalendar):
+            api.resolve_calendar(booking, [PUBLIC + "&patientUuid=fictional"])
+        self.assertEqual(api.resolve_calendar(BOOKING, []), "")
+        self.assertEqual(api.calendar_filters(booking, api.resolve_calendar(booking, [], BOOKING)),
+                         api.calendar_filters(BOOKING))
+        with self.assertRaisesRegex(ValueError, "same doctor"):
+            api.resolve_calendar(booking, [PUBLIC], booking.replace("isNewPatient=true", "isNewPatient=false"))
+        with self.assertRaisesRegex(ValueError, "same doctor"):
+            api.resolve_calendar(booking, [PUBLIC], booking.replace("/test/", "/another-doctor/"))
+
     def test_fixed_dates_boundaries_and_exclusions(self):
         self.c.update(date_range={"start":"2027-03-28","end":"2027-04-13"},
                       excluded_dates=["2027-03-30"])

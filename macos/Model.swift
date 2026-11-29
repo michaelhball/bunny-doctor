@@ -113,15 +113,15 @@ enum Password {
 }
 
 struct Event: Codable { let title: String; let message: String; let profile: UUID }
-struct Reply: Codable { let ok: Bool; var message: String?; var kind: String?; var failures: Int? }
-struct Request: Encodable { let command: String; let profile: Profile; let password: String? }
+struct Reply: Codable { let ok: Bool; var message: String?; var kind: String?; var failures: Int?; var availabilityURL: String? }
+struct Request: Encodable { let command: String; let profile: Profile; let password: String?; let calendarRequests: [String]?; let displayedURL: String? }
 
 enum Engine {
-    static func run(_ command: String, _ profile: Profile, password: String? = nil) async throws -> Reply {
+    static func run(_ command: String, _ profile: Profile, password: String? = nil, calendarRequests: [String]? = nil, displayedURL: String? = nil) async throws -> Reply {
         try await Task.detached {
             guard let resources = Bundle.main.resourceURL else { throw AppFailure("App resources are missing.") }
-            let secret = try (command != "validate" && profile.mail) ? (password ?? Password.read(profile)) : nil
-            let data = try JSONEncoder().encode(Request(command: command, profile: profile, password: secret))
+            let secret = try ((command == "email" || command == "check") && profile.mail) ? (password ?? Password.read(profile)) : nil
+            let data = try JSONEncoder().encode(Request(command: command, profile: profile, password: secret, calendarRequests: calendarRequests, displayedURL: displayedURL))
             let proc = Process(), input = Pipe(), output = Pipe()
             proc.executableURL = resources.appendingPathComponent("python/bin/python3")
             proc.arguments = ["-I", "-B", resources.appendingPathComponent("checker/bridge.py").path]

@@ -76,6 +76,7 @@ struct Editor: View {
     @State private var feedback = ""
     @State private var working = false
     @State private var picking = false
+    @State private var resumeSave: Bool?
     @State private var advanced = false
     @State private var showingExample = false
     var live: Profile? { store.profiles.first { $0.id == draft.id } }
@@ -104,11 +105,11 @@ struct Editor: View {
         Binding(get: { Day.formatter.date(from: draft[keyPath:key]) ?? Date() },
                 set: { draft[keyPath:key] = Day.string($0) })
     }
-    func save(testEmail: Bool = false) {
+    func save(testEmail: Bool = false, using resolved: Profile? = nil) {
         working = true; feedback = ""
-        var p = draft
+        var p = resolved ?? draft
         p.name = p.name.trimmingCharacters(in: .whitespacesAndNewlines)
-        p.bookingURL = p.bookingURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        p.bookingURL = bookingLinkWithoutPatientID(p.bookingURL.trimmingCharacters(in: .whitespacesAndNewlines))
         p.availabilityURL = p.availabilityURL.trimmingCharacters(in: .whitespacesAndNewlines)
         if p.recipient.isEmpty { p.recipient = p.username }
         Task {
@@ -119,6 +120,11 @@ struct Editor: View {
                     throw AppFailure("Paste the address from the dates page or click Choose calendar.")
                 }
                 let checked = try await Engine.run("validate", p)
+                if checked.kind == "incomplete" && resolved == nil {
+                    resumeSave = testEmail
+                    picking = true
+                    return
+                }
                 guard checked.ok else { throw AppFailure(checked.message ?? "Check your calendar settings.") }
                 if p.mail {
                     let secret = try password.isEmpty ? Password.read(p) : password
@@ -177,7 +183,7 @@ struct Editor: View {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("Copy the link from your browser").font(.headline)
                         Text("1. In the browser where you use Doctolib, open your doctor’s profile and start booking. Choose the location, insurance, patient status and visit reason when asked.")
-                        Text("2. Stop at the calendar, before choosing a time. Press ⌘L, then ⌘C to copy the full address. Paste it below with ⌘V, including everything after the question mark.")
+                        Text("2. Stop at the calendar, before choosing a time. Press ⌘L, then ⌘C to copy the full address. Paste the full address below and save. If the address omits the calendar ID, the app will open the dates page to find it.")
                     }.fixedSize(horizontal: false, vertical: true)
                     LabeledContent("Booking link") {
                         TextField("Booking link", text: Binding(get: { draft.bookingURL }, set: setBookingLink),
@@ -196,7 +202,7 @@ struct Editor: View {
                          .fixedSize(horizontal: false, vertical: true)
                     }
                     VStack(alignment: .leading, spacing: 5) {
-                        Button("Choose calendar…") { picking = true }
+                        Button("Choose calendar…") { resumeSave = nil; picking = true }
                         Text("You can also use the app’s separate browser. Make the same booking choices there, then click Use this calendar to fill in the link for you.")
                             .font(.callout).foregroundStyle(.secondary)
                     }.fixedSize(horizontal: false, vertical: true)
@@ -247,8 +253,16 @@ struct Editor: View {
                 Button("Save config") { save() }.buttonStyle(.borderedProminent).disabled(busy)
             }.padding()
         }.sheet(isPresented: $picking) {
-            PickerSheet(initial: draft.bookingURL) { booking, request in
-                setBookingLink(booking); draft.availabilityURL = request
+            PickerSheet(initial: bookingLinkWithoutPatientID(draft.bookingURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+                        resolving: resumeSave != nil) { booking, request in
+                var selection = draft
+                selection.bookingURL = bookingLinkWithoutPatientID(booking)
+                selection.availabilityURL = request
+                draft = selection
+                if let testEmail = resumeSave {
+                    resumeSave = nil
+                    save(testEmail: testEmail, using: selection)
+                }
             }
         }
     }

@@ -23,19 +23,39 @@ final class CalendarBrowser: NSObject, ObservableObject, WKNavigationDelegate {
         if action.targetFrame?.isMainFrame == false { decisionHandler(.allow); return }
         decisionHandler(action.request.url.map(allowed) == true ? .allow : .cancel)
     }
-    @MainActor func selection() async throws -> (String, String) {
-        guard let url = web.url, allowed(url), url.path.hasSuffix("/booking/availabilities") else {
-            throw AppFailure("Select your doctor and visit details until Doctolib shows the calendar.")
-        }
-        // Read public calendar resource URLs only. The isolated browser has no shared login.
+    @MainActor func selection(for pastedLink: String?) async throws -> (String, String) {
+        // Read the page and its public requests together; never use cookies or page form data.
         let js = """
-        performance.getEntriesByType('resource').map(e => e.name).reverse().find(s => {
-            const u = new URL(s);
-            return u.origin === location.origin && u.pathname === '/availabilities.json';
-        }) || ''
+        ({
+            page: location.href,
+            requests: [...new Set(performance.getEntriesByType('resource').map(e => e.name).filter(s => {
+                const u = new URL(s);
+                return u.origin === location.origin && u.pathname === '/availabilities.json';
+            }))]
+        })
         """
-        let result = try await web.evaluateJavaScript(js) as? String ?? ""
-        return (url.absoluteString, result)
+        guard let snapshot = try await web.evaluateJavaScript(js) as? [String: Any],
+              let address = snapshot["page"] as? String, let url = URL(string: address), allowed(url),
+              url.path.hasSuffix("/booking/availabilities"),
+              let requests = snapshot["requests"] as? [String] else {
+            throw AppFailure("Continue to the page showing appointment dates.")
+        }
+        let page = bookingLinkWithoutPatientID(address)
+        if let pastedLink {
+            guard let original = URL(string: pastedLink), original.path == url.path else {
+                throw AppFailure("Open the same doctor’s calendar as the pasted link.")
+            }
+        }
+        var profile = Profile()
+        profile.bookingURL = pastedLink ?? page
+        let reply = try await Engine.run("resolve", profile, calendarRequests: requests, displayedURL: page)
+        guard reply.ok, let request = reply.availabilityURL else {
+            if reply.kind == "incomplete" {
+                throw AppFailure("Waiting for the dates page to load its calendar. Complete any booking questions shown here.")
+            }
+            throw AppFailure(reply.message ?? "Select your doctor and visit reason to identify the calendar.")
+        }
+        return (profile.bookingURL, request)
     }
 }
 
@@ -48,25 +68,63 @@ struct WebCanvas: NSViewRepresentable {
 struct PickerSheet: View {
     @StateObject private var browser = CalendarBrowser()
     let initial: String
+    let resolving: Bool
     let selected: (String, String) -> Void
     @Environment(\.dismiss) private var dismiss
-    @State private var message = "Choose your doctor, insurance and visit type, then continue to the available dates."
+    @State private var message: String?
+    @State private var searching = false
+    @State private var completed = false
+
+    @MainActor func capture() async -> Bool {
+        guard !completed, !searching else { return completed }
+        searching = true
+        defer { searching = false }
+        do {
+            let (link, request) = try await browser.selection(for: resolving ? initial : nil)
+            guard !Task.isCancelled, !completed else { return true }
+            completed = true
+            selected(link, request)
+            dismiss()
+            return true
+        } catch {
+            if !Task.isCancelled { message = error.localizedDescription }
+            return false
+        }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack { Text("Choose a calendar").font(.title2.bold()); Spacer()
+            HStack { Text(resolving ? "Find calendar details" : "Choose a calendar").font(.title2.bold()); Spacer()
                 Button("Back") { browser.web.goBack() }
-                Button("Cancel") { dismiss() }
+                Button("Cancel") { completed = true; dismiss() }
                 Button("Use this calendar") {
-                    Task { do {
-                        let (link, request) = try await browser.selection()
-                        selected(link, request); dismiss()
-                    } catch { message = error.localizedDescription } }
-                }.buttonStyle(.borderedProminent)
+                    Task { _ = await capture() }
+                }.buttonStyle(.borderedProminent).disabled(searching)
             }
-            Text(message).foregroundStyle(.secondary)
+            Text(message ?? (resolving
+                ? "Confirm the same visit type if Doctolib asks. The app will save once it identifies your calendar."
+                : "Choose your doctor, insurance and visit type, then continue to the available dates."))
+                .foregroundStyle(.secondary)
             WebCanvas(browser: browser)
         }.padding().frame(minWidth: 760, minHeight: 560)
          .tint(.websitePurple)
-         .onAppear { browser.load(initial) }
+         .task {
+             browser.load(initial)
+             guard resolving else { return }
+             var attemptsOnDatesPage = 0
+             while !completed && !Task.isCancelled {
+                 do { try await Task.sleep(nanoseconds: 900_000_000) } catch { return }
+                 guard !browser.web.isLoading, browser.web.url?.path.hasSuffix("/booking/availabilities") == true else {
+                     attemptsOnDatesPage = 0
+                     continue
+                 }
+                 if attemptsOnDatesPage < 16 {
+                     attemptsOnDatesPage += 1
+                     if await capture() { return }
+                     if attemptsOnDatesPage == 16 {
+                         message = "Finish any booking questions, then click Use this calendar to try again."
+                     }
+                 }
+             }
+         }
     }
 }

@@ -10,11 +10,14 @@ from uuid import UUID
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import monitor
-from availability import calendar_filters
+from availability import IncompleteCalendar, calendar_filters, resolve_calendar
 
 
 def perform(request):
     profile = request["profile"]
+    if request["command"] == "resolve":
+        link = resolve_calendar(profile["bookingURL"], request["calendarRequests"], request["displayedURL"])
+        return {"ok": True, "availabilityURL": link}
     identifier = str(UUID(profile["id"]))
     root = Path.home() / "Library/Application Support/Migs Doctolib"
     path = root / (identifier + ".json")
@@ -61,6 +64,8 @@ if __name__ == "__main__":
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             result = perform(json.load(sys.stdin))
+    except IncompleteCalendar as error:
+        result = {"ok": False, "kind": "incomplete", "message": str(error)}
     except Exception as error:
         result = {"ok": False, "message": str(error)}
     print(json.dumps(result))

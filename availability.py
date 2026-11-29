@@ -29,7 +29,11 @@ def public_url(url):
     return parts
 
 
-def calendar_filters(booking_url, availability_url=None):
+class IncompleteCalendar(ValueError):
+    """A valid dates page needs its public calendar request to identify the selection."""
+
+
+def booking_filters(booking_url):
     page = public_url(booking_url)
     if not page.path.endswith("/booking/availabilities"):
         raise ValueError("Start booking with your doctor. When you reach the dates page, copy its full address, including the booking selections.")
@@ -40,7 +44,7 @@ def calendar_filters(booking_url, availability_url=None):
                 return ",".join(booking_query[key])
         return ""
 
-    selected = {
+    return {
         "practice_ids": values("placeId", "pid").removeprefix("practice-"),
         "agenda_ids": values("agenda_ids[]", "agendaIds[]", "agendaIds", "agenda_ids"),
         "visit_motive_ids": values("motiveIds[]", "vmids[]", "visit_motive_ids"),
@@ -48,6 +52,10 @@ def calendar_filters(booking_url, availability_url=None):
         "new_patient": values("new_patient", "isNewPatient"),
         "telehealth": values("telehealth"),
     }
+
+
+def calendar_filters(booking_url, availability_url=None):
+    selected = booking_filters(booking_url)
     if availability_url:
         source = public_url(availability_url)
         if source.path != "/availabilities.json":
@@ -66,10 +74,48 @@ def calendar_filters(booking_url, availability_url=None):
     if not availability_url or "practice_ids" in params:
         required.append("practice_ids")
     for key in required:
+        if not availability_url and not params.get(key):
+            raise IncompleteCalendar(f"The dates-page link omits {key}. Use the public request from the same calendar.")
         if not re.fullmatch(r"[0-9]+(,[0-9]+)*", params.get(key, "")):
             raise ValueError(f"Missing or invalid {key}. Copy the complete dates-page address or supply "
                              "the availabilities.json request URL from the same calendar.")
     return params
+
+
+def resolve_calendar(booking_url, requests, displayed_url=None):
+    """Return a reusable public request for one unambiguous calendar selection."""
+    direct = None
+    if displayed_url:
+        original = booking_filters(booking_url)
+        displayed = booking_filters(displayed_url)
+        if public_url(booking_url).path != public_url(displayed_url).path or any(
+                value and set(value.split(",")) != set(displayed[key].split(","))
+                for key, value in original.items()):
+            raise ValueError("Choose the same doctor, visit and booking options as in the pasted link.")
+        # Some dates pages include the agenda ID directly after the user selects a visit.
+        try:
+            direct = calendar_filters(displayed_url)
+        except IncompleteCalendar:
+            pass
+    matches = set()
+    for candidate in requests:
+        try:
+            params = calendar_filters(booking_url, candidate)
+            if displayed_url:
+                calendar_filters(displayed_url, candidate)
+        except ValueError:
+            continue
+        # Ignore window dates, query ordering and the ordering of comma-separated IDs.
+        canonical = sorted((key, ",".join(sorted(value.split(",")))) for key, value in params.items())
+        matches.add(ENDPOINT + "?" + urlencode(canonical))
+    if len(matches) == 1:
+        return matches.pop()
+    if matches:
+        raise ValueError("Several calendars matched. Select one doctor and visit reason, then reload the dates page.")
+    if direct:
+        return ENDPOINT + "?" + urlencode(direct)
+    calendar_filters(booking_url)  # A self-contained link also works without a captured request.
+    return ""
 
 
 def fetch_window(params, start, days):
