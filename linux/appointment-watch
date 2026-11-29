@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+root=$(dirname "$(readlink -f -- "$0")")
+if [ "$#" -eq 1 ] && [ "$1" = "--version" ]; then
+    cat "$root/VERSION"
+    exit 0
+fi
+exec "$root/python/bin/python3" -IB "$root/checker.pyz" "$@"
