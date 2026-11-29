@@ -14,7 +14,7 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Appointment Watch", systemImage: "calendar.badge.clock")
-                    .font(.headline).foregroundStyle(.websitePurple).padding(.top, 10)
+                    .font(.headline).foregroundStyle(Color.websitePurple).padding(.top, 10)
                 HStack { Text("Configs").font(.title2.bold()); Spacer()
                     Button { pending = Profile(); store.selection = nil } label: { Image(systemName: "plus") }
                         .help("New config")
@@ -54,7 +54,7 @@ struct SettingsView: View {
                     .id(p.id)
             } else {
                 VStack(spacing: 18) {
-                    Image(systemName: "calendar.badge.clock").font(.system(size: 52)).foregroundStyle(.websitePurple)
+                    Image(systemName: "calendar.badge.clock").font(.system(size: 52)).foregroundStyle(Color.websitePurple)
                     Text("Your appointment configs").font(.largeTitle.bold())
                     Text("Save a doctor’s calendar and get an alert when an earlier appointment opens.")
                         .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 330)
