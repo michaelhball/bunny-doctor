@@ -18,6 +18,10 @@ curl --fail --silent --show-error --location --proto '=https' --proto-redir '=ht
   "https://github.com/astral-sh/python-build-standalone/releases/download/$release/$asset" -o "$scratch/runtime.tar.gz"
 echo "$checksum  $scratch/runtime.tar.gz" | shasum -a 256 -c -
 tar xzf "$scratch/runtime.tar.gz" -C "$resources"
+# The app never installs packages. Exclude pip and its vendored dependency tree.
+stdlib="$resources/python/lib/python${version%.*}"
+rm -rf "$stdlib"/site-packages/pip "$stdlib"/site-packages/pip-*.dist-info "$stdlib/ensurepip"
+rm -f "$resources/python/bin"/pip*
 cp availability.py monitor.py macos/bridge.py "$resources/checker/"
 cp LICENSE "$resources/MIT-LICENSE.txt"
 cp macos/Info.plist "$app/Contents/Info.plist"
