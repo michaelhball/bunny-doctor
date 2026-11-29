@@ -1,0 +1,206 @@
+#!/usr/bin/env python3
+"""Configure, check or watch one appointment search locally."""
+import argparse
+from contextlib import contextmanager
+from datetime import datetime
+from email.message import EmailMessage
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import smtplib
+import ssl
+import subprocess
+import sys
+import tempfile
+import time
+from zoneinfo import ZoneInfo
+
+from availability import calendar_filters, matching_slots
+
+DEFAULT_CONFIG = Path.home() / ".config/migs-doctolib/config.json"
+
+
+def load(path):
+    return json.loads(path.read_text())
+
+
+def save(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with tempfile.NamedTemporaryFile(mode="w", dir=path.parent, delete=False) as temp:
+        try:
+            json.dump(data, temp, indent=2, ensure_ascii=False)
+            temp.write("\n")
+            temp.close()
+            os.replace(temp.name, path)
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
+
+
+def configure(path):
+    if path.exists():
+        raise ValueError(f"Config already exists at {path}. Edit it or use --config with another path.")
+    name = input("Name for appointment alerts: ").strip() or "Doctolib"
+    booking = input("URL of the booking page showing dates: ").strip()
+    request = input("Public availabilities.json request URL (Enter to infer from booking page): ").strip()
+    filters = calendar_filters(booking, request)
+    config = dict(name=name, booking_url=booking, filters=filters, timezone="Europe/Berlin",
+                  window_days=14, include_today=True, excluded_dates=[], before_date=None,
+                  interval_minutes=15, alert_mode="earlier", campaign="first-search",
+                  desktop=sys.platform == "darwin", email=None)
+    validate(config)
+    with lock(path):
+        if path.exists():
+            raise ValueError("Another setup already created this configuration.")
+        save(path, config)
+    print(f"Saved {path}. Calendar filters: {json.dumps(filters)}")
+
+
+def validate(c):
+    if type(c["window_days"]) is not int or c["window_days"] < 1:
+        raise ValueError("window_days must be a positive integer.")
+    if type(c["interval_minutes"]) is not int or c["interval_minutes"] < 1:
+        raise ValueError("interval_minutes must be a positive integer.")
+    if c["alert_mode"] not in ("earlier", "all_new"):
+        raise ValueError("Choose earlier or all_new for alert_mode.")
+    if type(c["include_today"]) is not bool or type(c["desktop"]) is not bool:
+        raise ValueError("include_today and desktop must be JSON booleans.")
+    if c["desktop"] and sys.platform != "darwin":
+        raise ValueError("Desktop alerts require macOS. Set desktop to false for console or email alerts.")
+    from availability import ENDPOINT, urlencode
+    calendar_filters(c["booking_url"], ENDPOINT + "?" + urlencode(c["filters"]))
+    ZoneInfo(c["timezone"])
+    if email := c.get("email"):
+        for key in ("host", "username", "to"):
+            if not email.get(key):
+                raise ValueError("Email requires host, username and to.")
+
+
+def private_dir(path):
+    return path.parent / (".migs-doctolib-" + path.name)
+
+
+@contextmanager
+def lock(path):
+    directory = private_dir(path)
+    directory.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with (directory / "run.lock").open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def deliver(c, subject, message):
+    if c["desktop"]:
+        script = """on run args
+display notification (item 2 of args) with title (item 1 of args)
+end run"""
+        try:
+            subprocess.run(["/usr/bin/osascript", "-e", script, subject, message.split("\n")[0]],
+                           check=True, timeout=15)
+        except (OSError, subprocess.SubprocessError) as error:
+            if not c.get("email"):
+                raise
+            print(f"Desktop notification failed: {error}", file=sys.stderr)
+    if email := c.get("email"):
+        password = os.environ.get("MIGS_DOCTOLIB_SMTP_PASSWORD")
+        if not password and sys.platform == "darwin":
+            found = subprocess.run(["/usr/bin/security", "find-generic-password", "-s",
+                                    "migs-doctolib-smtp", "-a", email["username"], "-w"],
+                                   capture_output=True, text=True, timeout=15)
+            if found.returncode == 0:
+                password = found.stdout.rstrip("\n")
+        if not password:
+            raise ValueError("Set MIGS_DOCTOLIB_SMTP_PASSWORD or configure the macOS Keychain item.")
+        mail = EmailMessage()
+        mail["From"] = email.get("from", email["username"])
+        mail["To"] = email["to"]
+        mail["Subject"] = subject
+        mail.set_content(message)
+        with smtplib.SMTP_SSL(email["host"], email.get("port", 465), timeout=25,
+                              context=ssl.create_default_context()) as server:
+            server.login(email["username"], password)
+            server.send_message(mail)
+    print(subject + "\n" + message, flush=True)
+
+
+def new_slots(c, slots, state):
+    if c["alert_mode"] == "earlier":
+        best = state.get("earliest")
+        return slots[:1] if slots and (best is None or slots[0] < best) else []
+    seen = set(state.get("seen", []))
+    return [slot for slot in slots if slot not in seen]
+
+
+def check(path, c):
+    with lock(path):
+        state_file = private_dir(path) / "state.json"
+        state = load(state_file) if state_file.exists() else {}
+        identity = [c[k] for k in ("booking_url", "filters", "alert_mode", "campaign")]
+        key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
+        if state.get("key") != key:
+            state = {"key": key}
+        checked = datetime.now().astimezone().isoformat()
+        try:
+            slots = [s.isoformat() for s in matching_slots(c)]
+            state.update(last_success=checked)
+            fresh = new_slots(c, slots, state)
+            if fresh:
+                zone = ZoneInfo(c["timezone"])
+                times = [datetime.fromisoformat(s).astimezone(zone).strftime("%a %d %b %Y %H:%M %Z")
+                         for s in fresh]
+                deliver(c, f"Appointment available · {c['name']}", "\n".join([*times, c["booking_url"]]))
+                state["earliest"] = min(fresh)
+            if c["alert_mode"] == "all_new":
+                # Expired slots cannot reappear as future appointments.
+                state["seen"] = sorted(s for s in set(state.get("seen", [])) | set(fresh)
+                                       if datetime.fromisoformat(s) > datetime.now().astimezone())
+            state.pop("last_error_alert", None)
+            state.update(status="ok", checked_at=checked, matching_slots=len(slots), error=None)
+            print(f"{checked}  {len(slots)} matching slot(s), {len(fresh)} new alert(s)", flush=True)
+        except Exception as error:
+            state.update(status="error", checked_at=checked, error=str(error))
+            state.pop("matching_slots", None)
+            print(f"{checked}  Check failed: {error}", file=sys.stderr, flush=True)
+            if time.time() - state.get("last_error_alert", 0) >= 21600:
+                try:
+                    deliver(c, f"Appointment monitor error · {c['name']}",
+                            f"{error}\nLast successful lookup: {state.get('last_success', 'none')}\n{c['booking_url']}")
+                    state["last_error_alert"] = time.time()
+                except Exception as delivery_error:
+                    print(f"Error notification failed: {delivery_error}", file=sys.stderr)
+            save(state_file, state)
+            return False
+        save(state_file, state)
+        return True
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("command", choices=["init", "check", "watch", "status"])
+    args = parser.parse_args()
+    path = args.config.expanduser().resolve()
+    if args.command == "init":
+        configure(path)
+        return 0
+    if args.command == "status":
+        state = private_dir(path) / "state.json"
+        print(state.read_text() if state.exists() else "No checks recorded.")
+        return 0
+    while True:
+        config = load(path)
+        validate(config)
+        ok = check(path, config)
+        if args.command == "check":
+            return 0 if ok else 1
+        time.sleep(config["interval_minutes"] * 60)
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except (OSError, ValueError, KeyError) as error:
+        sys.exit(str(error))
