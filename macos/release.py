@@ -83,11 +83,13 @@ def sign_and_notarize(archive, arch, tag, identity, profile, work, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tag", help="Version tag, e.g. v0.0.1")
+    parser.add_argument("tag", help="Version tag, e.g. v0.1.0")
     parser.add_argument("run_id", help="GitHub Actions run ID of the tagged Mac app build")
     args = parser.parse_args()
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.tag) or not args.run_id.isdecimal():
         parser.error("Expected a vMAJOR.MINOR.PATCH tag and numeric run ID.")
+    if args.tag.startswith("v0.0."):
+        parser.error("0.0.x is for local testing. Public releases start at v0.1.0.")
     identity = os.environ.get("DEVELOPER_ID_APPLICATION")
     profile = os.environ.get("NOTARY_KEYCHAIN_PROFILE")
     if not identity or not profile:
