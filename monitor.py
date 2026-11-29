@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 
 from availability import ENDPOINT, calendar_filters, display_zone, matching_slots, minimum_notice
@@ -152,7 +153,7 @@ def setup_email(path):
     print(f"Test email accepted by {host}. Email alerts enabled for {recipient}.")
 
 
-def deliver(c, subject, message):
+def deliver(c, subject, message, *, smtp_password=None):
     if c["desktop"]:
         script = """on run args
 display notification (item 2 of args) with title (item 1 of args)
@@ -165,8 +166,8 @@ end run"""
                 raise
             print(f"Desktop notification failed: {error}", file=sys.stderr)
     if email := c.get("email"):
-        password = os.environ.get("MIGS_DOCTOLIB_SMTP_PASSWORD")
-        if not password and sys.platform == "darwin":
+        password = smtp_password if smtp_password is not None else os.environ.get("MIGS_DOCTOLIB_SMTP_PASSWORD")
+        if not password and smtp_password is None and sys.platform == "darwin":
             found = subprocess.run(["/usr/bin/security", "find-generic-password", "-s",
                                     keychain_service(email), "-a", email["username"], "-w"],
                                    capture_output=True, text=True, timeout=15)
@@ -194,7 +195,18 @@ def new_slots(c, slots, state):
     return [slot for slot in slots if slot not in seen]
 
 
-def check(path, c):
+def failure_category(error):
+    if isinstance(error, HTTPError):
+        return "calendar"
+    if isinstance(error, (TimeoutError, ConnectionError, URLError)):
+        return "connection"
+    if isinstance(error, smtplib.SMTPException):
+        return "email"
+    return "checker"
+
+
+def check(path, c, notify=None):
+    notify = deliver if notify is None else notify
     with lock(path):
         state_file = private_dir(path) / "state.json"
         state = load(state_file) if state_file.exists() else {}
@@ -211,24 +223,34 @@ def check(path, c):
                 zone = display_zone(c)
                 times = [datetime.fromisoformat(s).astimezone(zone).strftime("%a %d %b %Y %H:%M %Z")
                          for s in fresh]
-                deliver(c, f"Appointment available · {c['name']}", "\n".join([*times, c["booking_url"]]))
+                notify(c, f"Appointment available · {c['name']}", "\n".join([*times, c["booking_url"]]))
                 state["earliest"] = min(fresh)
             if c["alert_mode"] == "all_new":
                 # Expired slots cannot reappear as future appointments.
                 state["seen"] = sorted(s for s in set(state.get("seen", [])) | set(fresh)
                                        if datetime.fromisoformat(s) > datetime.now().astimezone())
-            state.pop("last_error_alert", None)
+            if c.get("health_alerts") and state.get("incident_reported"):
+                try:
+                    notify(c, f"Monitoring restored · {c['name']}", "The latest check succeeded.")
+                    state.pop("incident_reported")
+                except Exception:
+                    print("Could not deliver the recovery notice.", file=sys.stderr)
+            state.update(consecutive_failures=0, failure_kind=None)
             state.update(status="ok", checked_at=checked, matching_slots=len(slots), error=None)
             print(f"{checked}  {len(slots)} matching slot(s), {len(fresh)} new alert(s)", flush=True)
         except Exception as error:
-            state.update(status="error", checked_at=checked, error=str(error))
+            detail = "SMTP server rejected the request." if isinstance(error, smtplib.SMTPResponseException) else str(error)
+            state.update(status="error", checked_at=checked, error=detail,
+                         consecutive_failures=state.get("consecutive_failures", 0) + 1,
+                         failure_kind=failure_category(error))
             state.pop("matching_slots", None)
-            print(f"{checked}  Check failed: {error}", file=sys.stderr, flush=True)
-            if time.time() - state.get("last_error_alert", 0) >= 21600:
+            print(f"{checked}  Check failed: {detail}", file=sys.stderr, flush=True)
+            if (c.get("health_alerts") and state["consecutive_failures"] >= 2
+                    and not state.get("incident_reported")):
                 try:
-                    deliver(c, f"Appointment monitor error · {c['name']}",
-                            f"{error}\nLast successful lookup: {state.get('last_success', 'none')}\n{c['booking_url']}")
-                    state["last_error_alert"] = time.time()
+                    notify(c, f"Appointment monitor error · {c['name']}",
+                            f"{detail}\nLast successful lookup: {state.get('last_success', 'none')}\n{c['booking_url']}")
+                    state["incident_reported"] = True
                 except Exception as delivery_error:
                     print(f"Error notification failed: {delivery_error}", file=sys.stderr)
             save(state_file, state)

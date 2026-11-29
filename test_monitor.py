@@ -92,11 +92,11 @@ class MonitorTests(unittest.TestCase):
     def test_failed_delivery_retries_and_earlier_only(self):
         a,b=[datetime.fromisoformat(f"2027-01-0{day}T09:00:00+00:00") for day in (5,6)]
         with patch.object(monitor,"matching_slots",side_effect=[[b],[b],[b],[a,b]]), \
-                patch.object(monitor,"deliver",side_effect=[OSError("offline"),None,None,None]) as send:
+                patch.object(monitor,"deliver",side_effect=[OSError("offline"),None,None]) as send:
             self.assertFalse(monitor.check(self.path,self.c))
             for _ in range(3):
                 self.assertTrue(monitor.check(self.path,self.c))
-            self.assertEqual(send.call_count,4)
+            self.assertEqual(send.call_count,3)
         state=monitor.load(monitor.private_dir(self.path)/"state.json")
         self.assertEqual(state["earliest"],a.isoformat())
 
@@ -104,6 +104,14 @@ class MonitorTests(unittest.TestCase):
         with patch.object(api,"fetch_window",return_value={"error":"unavailable"}), patch.object(monitor,"deliver"):
             self.assertFalse(monitor.check(self.path,self.c))
         self.assertEqual(monitor.load(monitor.private_dir(self.path)/"state.json")["status"],"error")
+
+    def test_health_policy_and_recovery(self):
+        for opt_in in (False, True):
+            self.c.update(campaign=str(opt_in), health_alerts=opt_in)
+            with patch.object(monitor, "matching_slots", side_effect=[TimeoutError(), TimeoutError(), TimeoutError(), [], []]), patch.object(monitor,"deliver") as send:
+                for expected in (0, 1, 1, 2, 2):
+                    monitor.check(self.path, self.c)
+                    self.assertEqual(send.call_count, expected if opt_in else 0)
 
     def test_setup_email(self):
         with patch.dict(os.environ, MIGS_DOCTOLIB_SMTP_PASSWORD="unit-test-only"), \
