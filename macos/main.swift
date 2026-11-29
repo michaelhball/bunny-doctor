@@ -11,6 +11,8 @@ import UserNotifications
         let main = NSMenu()
         let applicationItem = main.addItem(withTitle: "Appointment Watch", action: nil, keyEquivalent: "")
         let applicationMenu = NSMenu(title: "Appointment Watch")
+        applicationMenu.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
+        applicationMenu.addItem(.separator())
         applicationMenu.addItem(withTitle: "Quit Appointment Watch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         applicationItem.submenu = applicationMenu
         let editItem = main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "")
@@ -45,7 +47,7 @@ import UserNotifications
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 850, height: 635),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
                              backing: .buffered, defer: false)
-            w.title = "Appointment Watch"
+            w.title = "Appointment Watch Settings"
             w.contentView = NSHostingView(rootView: SettingsView(store: store))
             w.isReleasedWhenClosed = false
             w.setFrameAutosaveName("AppointmentWatchSettings")

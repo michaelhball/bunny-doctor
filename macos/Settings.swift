@@ -10,35 +10,39 @@ struct SettingsView: View {
     @ObservedObject var store: Store
     @State private var pending: Profile?
     @State private var login = SMAppService.mainApp.status == .enabled
+    private func newConfig() {
+        let profile = Profile()
+        pending = profile
+        store.selection = profile.id
+    }
+
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 12) {
-                Label("Appointment Watch", systemImage: "calendar.badge.clock")
-                    .font(.headline).foregroundStyle(Color.websitePurple).padding(.top, 10)
-                HStack { Text("Configs").font(.title2.bold()); Spacer()
-                    Button { pending = Profile(); store.selection = nil } label: { Image(systemName: "plus") }
-                        .help("New config")
-                }
-                ScrollView {
-                    VStack(spacing: 4) {
-                        ForEach(store.profiles) { p in
-                            Button {
-                                pending = nil; store.selection = p.id
-                            } label: {
-                                HStack {
-                                    Image(systemName: p.enabled ? "bell.fill" : "bell.slash")
-                                        .foregroundStyle(!p.enabled ? Color.secondary : p.ok == false ? Color.red : p.ok == true ? Color.green : Color.websitePurple)
-                                    VStack(alignment: .leading) {
-                                        Text(p.name).lineLimit(2).fontWeight(.medium)
-                                        Text(p.enabled && p.ok == false ? "Last check failed" : p.enabled ? "Every \(p.interval) min" : "Paused")
-                                            .font(.caption).foregroundStyle(.secondary)
-                                    }; Spacer()
-                                }.padding(9).contentShape(Rectangle())
-                            }.buttonStyle(.plain).background(store.selection == p.id ? Color.websitePurple.opacity(0.13) : .clear,
-                                                            in: RoundedRectangle(cornerRadius: 8))
-                        }
+        HSplitView {
+            VStack(alignment: .leading, spacing: 0) {
+                HStack {
+                    Text("Configs").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Spacer()
+                    Button(action: newConfig) { Image(systemName: "plus") }
+                        .buttonStyle(.borderless).accessibilityLabel("New config").help("New config")
+                }.padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 4)
+                List(selection: $store.selection) {
+                    ForEach(store.profiles) { profile in
+                        Label {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(profile.name).lineLimit(2)
+                                Text(profile.enabled && profile.ok == false ? "Last check failed" :
+                                        profile.enabled ? "Every \(profile.interval) min" : "Paused")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        } icon: {
+                            Image(systemName: profile.enabled ? "bell" : "bell.slash")
+                        }.tag(profile.id)
                     }
-                }
+                    if let pending {
+                        Label("New config", systemImage: "square.and.pencil").tag(pending.id)
+                    }
+                }.listStyle(.sidebar)
+                Divider()
                 Toggle("Open at login", isOn: Binding(get: { login }, set: { enabled in
                     do {
                         if enabled { try SMAppService.mainApp.register() }
@@ -46,10 +50,9 @@ struct SettingsView: View {
                         login = SMAppService.mainApp.status == .enabled
                         if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
                     } catch { store.problem = error.localizedDescription }
-                })).toggleStyle(.switch).controlSize(.small)
-            }.padding(16).frame(width: 215).background(.regularMaterial)
-            Divider()
-            if let p = pending ?? store.profiles.first(where: { $0.id == store.selection }) {
+                })).toggleStyle(.switch).controlSize(.small).padding(12)
+            }.frame(minWidth: 165, idealWidth: 195, maxWidth: 260).background(.regularMaterial)
+            if let p = (pending?.id == store.selection ? pending : nil) ?? store.profiles.first(where: { $0.id == store.selection }) {
                 Editor(store: store, draft: p, saved: { pending = nil; store.selection = $0 })
                     .id(p.id)
             } else {
@@ -58,10 +61,13 @@ struct SettingsView: View {
                     Text("Your appointment configs").font(.largeTitle.bold())
                     Text("Save a doctor’s calendar and get an alert when an earlier appointment opens.")
                         .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 330)
-                    Button("Create a config") { pending = Profile() }.buttonStyle(.borderedProminent)
+                    Button("Create a config", action: newConfig).buttonStyle(.borderedProminent)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }.frame(minWidth: 800, minHeight: 565).tint(.websitePurple)
+        .onChange(of: store.selection) { selected in
+            if let pending, selected != pending.id { self.pending = nil }
+        }
         .alert("Appointment Watch", isPresented: Binding(get:{store.problem != nil}, set:{ if !$0 { store.problem = nil }})) {
             Button("OK") { store.problem = nil }
         } message: { Text(store.problem ?? "") }
@@ -145,7 +151,7 @@ struct Editor: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(live?.name ?? "New config").font(.title.bold())
+                    Text(live?.name ?? "New config").font(.title2.weight(.semibold))
                     if live?.enabled == true && live?.mail == false && store.alertPermission == .requesting {
                         Text("Waiting for notification permission. Choose Allow in the macOS prompt, or pause this search.")
                             .font(.callout)
