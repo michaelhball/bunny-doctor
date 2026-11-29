@@ -32,7 +32,7 @@ def public_url(url):
 def calendar_filters(booking_url, availability_url=None):
     page = public_url(booking_url)
     if not page.path.endswith("/booking/availabilities"):
-        raise ValueError("Copy the booking page where you can select a date.")
+        raise ValueError("Start booking with your doctor. When you reach the dates page, copy its full address, including the booking selections.")
     booking_query = parse_qs(page.query)
     def values(*keys):
         for key in keys:
@@ -67,7 +67,8 @@ def calendar_filters(booking_url, availability_url=None):
         required.append("practice_ids")
     for key in required:
         if not re.fullmatch(r"[0-9]+(,[0-9]+)*", params.get(key, "")):
-            raise ValueError(f"Missing or invalid {key}. Supply the calendar's public availability URL.")
+            raise ValueError(f"Missing or invalid {key}. Copy the complete dates-page address or supply "
+                             "the availabilities.json request URL from the same calendar.")
     return params
 
 

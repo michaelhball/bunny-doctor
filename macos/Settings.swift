@@ -72,6 +72,7 @@ struct Editor: View {
     @State private var working = false
     @State private var picking = false
     @State private var advanced = false
+    @State private var showingExample = false
     var live: Profile? { store.profiles.first { $0.id == draft.id } }
     var busy: Bool { working || store.busy.contains(draft.id) }
 
@@ -90,6 +91,9 @@ struct Editor: View {
             defer { working = false }
             do {
                 guard !p.name.isEmpty else { throw AppFailure("Give this config a name.") }
+                guard !p.bookingURL.isEmpty else {
+                    throw AppFailure("Paste the address from the dates page or click Choose calendar.")
+                }
                 let checked = try await Engine.run("validate", p)
                 guard checked.ok else { throw AppFailure(checked.message ?? "Check your calendar settings.") }
                 if p.mail {
@@ -144,16 +148,38 @@ struct Editor: View {
                 }
                 Section("Doctor") {
                     TextField("Config name", text: $draft.name, prompt: Text("e.g. Family doctor"))
-                    LabeledContent("Doctolib calendar") {
-                        Button("Choose calendar…") { picking = true }
-                    }
+                }
+                Section("Booking calendar") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Copy the link from your browser").font(.headline)
+                        Text("1. In the browser where you use Doctolib, open your doctor’s profile and start booking. Choose the location, insurance, patient status and visit reason when asked.")
+                        Text("2. Stop at the calendar, before choosing a time. Press ⌘L, then ⌘C to copy the full address. Paste it below with ⌘V, including everything after the question mark.")
+                    }.fixedSize(horizontal: false, vertical: true)
                     TextField("Booking link", text: Binding(get: {draft.bookingURL}, set: {
                         draft.bookingURL = $0; draft.availabilityURL = ""
-                    }), prompt: Text("Paste the link from the available dates page"))
-                    DisclosureGroup("Calendar request URL", isExpanded: $advanced) {
-                        TextField("Availability URL", text: $draft.availabilityURL)
-                        Text("Use the public availabilities.json URL if the booking link has no agenda ID.")
-                            .font(.caption).foregroundStyle(.secondary)
+                    }), prompt: Text("Paste the address of the dates page"))
+                    DisclosureGroup("Example with Dr Moreau", isExpanded: $showingExample) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Imagine booking a first consultation with Dr Moreau in Berlin. Once you reach the dates, the address contains /booking/availabilities followed by your selections.")
+                            Text(verbatim: "https://www.doctolib.de/berlin/example-dr-moreau/booking/availabilities?placeId=practice-123&motiveIds%5B%5D=456&agenda_ids%5B%5D=789")
+                                .font(.system(.caption, design: .monospaced))
+                            Text("Fictional doctor and IDs. Paste the address from your own calendar.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                         .fixedSize(horizontal: false, vertical: true)
+                    }
+                    VStack(alignment: .leading, spacing: 5) {
+                        Button("Choose calendar…") { picking = true }
+                        Text("You can also use the app’s separate browser. Make the same booking choices there, then click Use this calendar to fill in the link for you.")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }.fixedSize(horizontal: false, vertical: true)
+                    DisclosureGroup("Calendar request URL (advanced)", isExpanded: $advanced) {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Use this if the booking link is missing calendar details. On the same dates page, open your browser’s developer tools, select Network and reload. Find availabilities.json and copy its Request URL, including the query string.")
+                                .font(.callout)
+                            TextField("Request URL", text: $draft.availabilityURL,
+                                      prompt: Text("Paste only the availabilities.json URL"))
+                        }.fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 Section("Appointment window") {
