@@ -83,7 +83,7 @@ def sign_and_notarize(archive, arch, tag, identity, profile, work, output):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("tag", help="Version tag, e.g. v0.1.0")
+    parser.add_argument("tag", help="Version tag, e.g. v0.0.1")
     parser.add_argument("run_id", help="GitHub Actions run ID of the tagged Mac app build")
     args = parser.parse_args()
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.tag) or not args.run_id.isdecimal():

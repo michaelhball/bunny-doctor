@@ -8,7 +8,7 @@ Install Xcode command line tools and Python 3.11 or newer. From the repository r
 
 ## Prepare a public release
 
-1. Set `CFBundleShortVersionString` in `macos/Info.plist` to the new three-part version and increment `CFBundleVersion`. Commit and push the change to main. For version 0.2.0, run `git tag -a v0.2.0 -m "Appointment Watch 0.2.0"` on that commit, then `git push origin v0.2.0`.
+1. Set `CFBundleShortVersionString` in `macos/Info.plist` to the new three-part version and increment `CFBundleVersion`. Commit and push the change to main. For version 0.0.1, run `git tag -a v0.0.1 -m "Appointment Watch 0.0.1"` on that commit, then `git push origin v0.0.1`.
 2. In **Actions → Mac app**, open the **tag push** run and copy the numeric ID from its URL once both builds succeed.
 3. On the signing Mac, use an Apple Developer ID Application certificate with its private key. Store notarization credentials with `xcrun notarytool store-credentials`. Install GitHub CLI and authenticate as a release maintainer. Keep the certificate and notarization credentials in the macOS Keychain.
 4. Check out the tag in a clean checkout. Supply the identity and Keychain profile names, using your own values. Run these commands in a POSIX shell such as zsh.
@@ -16,10 +16,10 @@ Install Xcode command line tools and Python 3.11 or newer. From the repository r
 ```sh
 export DEVELOPER_ID_APPLICATION='Developer ID Application: Your Name (TEAMID)'
 export NOTARY_KEYCHAIN_PROFILE='appointment-watch'
-python3 macos/release.py v0.2.0 123456789
+python3 macos/release.py v0.0.1 123456789
 ```
 
-The command checks the workflow, tag and commit, downloads both CI artifacts, signs their bundled executables and libraries with the hardened runtime, and submits each app to Apple. After Apple accepts both, it staples and verifies the tickets and checks Gatekeeper acceptance. A GitHub release draft contains both versioned ZIPs and `SHA256SUMS.txt`. Local copies are under `dist/v0.2.0/`. A signing or notarization failure stops the process before it creates the draft.
+The command checks the workflow, tag and commit, downloads both CI artifacts, signs their bundled executables and libraries with the hardened runtime, and submits each app to Apple. After Apple accepts both, it staples and verifies the tickets and checks Gatekeeper acceptance. A GitHub release draft contains both versioned ZIPs and `SHA256SUMS.txt`. Local copies are under `dist/v0.0.1/`. A signing or notarization failure stops the process before it creates the draft.
 
 5. Review the draft notes. On a clean Mac for each architecture, download the relevant ZIP, drag the app into Applications, and open it through Finder. Check the displayed version, calendar picker and notification permission flow. Publish the reviewed draft in GitHub Releases. Users update by quitting the app and replacing the previous copy in Applications. Configs and credentials are stored separately.
 
