@@ -179,7 +179,7 @@ struct Editor: View {
                         Text(guidance)
                         if live.canReport {
                             Link("Review report on GitHub…", destination: issueURL(live))
-                            Text("The public issue draft includes the error category and failure count. You choose whether to submit it.")
+                            Text("The draft includes the last error summary, failure count and app version. Review it before posting publicly.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                     }
@@ -280,7 +280,32 @@ func issueURL(_ profile: Profile) -> URL {
     var url = URLComponents(string: "https://github.com/michaelhball/bunny-doctor/issues/new")!
     let categories = ["calendar", "app", "email", "checker"]
     let kind = categories.contains(profile.kind ?? "") ? profile.kind! : "checker"
-    let body = "macOS menu bar app. Consecutive failed checks: \(profile.failures ?? 0). Category: \(kind)."
+    // Export only messages we generate. Other errors can include URLs, credentials or local paths.
+    let knownMessages = [
+        "Doctolib calendar response exceeded the size limit.", "Calendar response is missing its availability list.",
+        "Invalid calendar slots.", "Calendar timestamp has no timezone.", "SMTP server rejected the request.",
+        "Enable bunny doctor notifications in System Settings or configure email.",
+        "Email password unavailable in Keychain. Open this config’s email settings.",
+        "The bundled checker could not run."
+    ]
+    let message = profile.result ?? ""
+    let diagnostic: String
+    if knownMessages.contains(message) {
+        diagnostic = message
+    } else if let prefix = message.range(of: #"^(?:Doctolib returned HTTP |HTTP Error )[45][0-9]{2}[.:]"#, options: .regularExpression) {
+        let code = message[prefix].dropLast().suffix(3)
+        diagnostic = "Calendar request returned HTTP \(code)."
+    } else {
+        diagnostic = "The \(kind) check failed. Full error details are available locally in Settings."
+    }
+    let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "unknown"
+    let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "unknown"
+    let body = """
+    bunny doctor \(version) (build \(build)), macOS
+    Last error: \(diagnostic)
+    Category: \(kind)
+    Consecutive failed checks: \(profile.failures ?? 0)
+    """
     url.queryItems = [URLQueryItem(name: "title", value: "Repeated appointment check failure"),
                       URLQueryItem(name: "body", value: body)]
     return url.url!

@@ -176,6 +176,14 @@ if CommandLine.arguments.contains("--notify") {
             p.record(Reply(ok: false, kind: "calendar"))
             guard p.canReport, !issueURL(p).absoluteString.contains("doctolib.de"),
                   !issueURL(p).absoluteString.contains("Offline") else { throw AppFailure("Issue draft failed privacy check.") }
+            p.result = "HTTP Error 503: private content with a patient@example.com address"
+            let reportBody = URLComponents(url: issueURL(p), resolvingAgainstBaseURL: false)?
+                .queryItems?.first(where: { $0.name == "body" })?.value ?? ""
+            guard reportBody.contains("HTTP 503"), !reportBody.contains("private"), !reportBody.contains("@") else {
+                throw AppFailure("An HTTP diagnostic should export only the status code.")
+            }
+            p.result = "Unexpected private URL: " + p.bookingURL
+            guard !issueURL(p).absoluteString.contains("doctolib.de") else { throw AppFailure("Raw error leaked into report.") }
             try store.put(p)
             let restored = Store(directory: directory)
             guard restored.profiles == [second, p], !second.enabled else { throw AppFailure("Config persistence failed.") }
