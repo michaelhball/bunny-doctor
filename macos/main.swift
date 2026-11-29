@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import SwiftUI
 import UserNotifications
 
@@ -7,7 +6,6 @@ import UserNotifications
     let store = Store()
     private var item: NSStatusItem!
     private var window: NSWindow?
-    private var changes: AnyCancellable?
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
         let main = NSMenu()
@@ -27,21 +25,10 @@ import UserNotifications
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
-        changes = store.$profiles.sink { [weak self] profiles in
-            guard let button = self?.item.button else { return }
-            let active = profiles.filter(\.enabled)
-            let failed = active.contains { $0.ok == false }
-            let good = !active.isEmpty && active.allSatisfy { $0.ok == true }
-            let symbol = failed ? "exclamationmark.circle.fill" : good ? "checkmark.circle.fill" : "calendar"
-            let label = failed ? "Check failed" : good ? "Checks successful" : active.isEmpty ? "Paused" : "Waiting for first check"
-            let image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
-            if failed || good {
-                let tint = NSImage.SymbolConfiguration(paletteColors: [failed ? .systemRed : .systemGreen])
-                button.image = image?.withSymbolConfiguration(tint)
-                button.image?.isTemplate = false
-            } else { button.image = image }
-            button.toolTip = "Appointment Watch · \(label) · \(active.count) active"
-        }
+        let icon = NSImage(systemSymbolName: "calendar", accessibilityDescription: "Appointment Watch")
+        icon?.isTemplate = true
+        item.button?.image = icon
+        item.button?.toolTip = "Appointment Watch"
         store.begin()
         if store.profiles.isEmpty || store.problem != nil { settings() }
     }
@@ -73,8 +60,18 @@ import UserNotifications
         let title = NSMenuItem(title: "Appointment Watch", action:nil, keyEquivalent:"")
         menu.addItem(title)
         for p in store.profiles {
-            let row = NSMenuItem(title:p.name + (p.enabled && p.ok == false ? " · Check failed" : ""), action:nil, keyEquivalent:"")
-            row.image = NSImage(systemSymbolName:p.enabled ? "bell.fill" : "bell.slash", accessibilityDescription:nil)
+            let status: (label: String, symbol: String)
+            if !p.enabled {
+                status = ("Paused", "pause.circle")
+            } else {
+                switch p.ok {
+                case true: status = ("Last check succeeded", "checkmark.circle")
+                case false: status = ("Last check failed", "exclamationmark.circle")
+                default: status = ("Waiting for first check", "clock")
+                }
+            }
+            let row = NSMenuItem(title: "\(p.name) · \(status.label)", action: nil, keyEquivalent: "")
+            row.image = NSImage(systemSymbolName: status.symbol, accessibilityDescription: nil)
             let sub = NSMenu()
             let toggle = sub.addItem(withTitle:p.enabled ? "Pause monitoring" : "Start monitoring",
                                      action:#selector(toggle(_:)), keyEquivalent:"")
