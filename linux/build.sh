@@ -14,25 +14,26 @@ mkdir -p "$out"
 out=$(cd "$out" && pwd)
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
-bundle="$scratch/appointment-watch"
+bundle="$scratch/bunny-doctor"
 source_dir="$scratch/checker"
 mkdir -p "$bundle" "$source_dir"
 tools/bundle-runtime.sh "$arch-unknown-linux-gnu" "$bundle"
 cp monitor.py "$source_dir/__main__.py"
 cp availability.py "$source_dir/"
 python3 -m zipapp "$source_dir" -o "$bundle/checker.pyz"
-cp linux/appointment-watch LICENSE README.md "$bundle/"
+cp linux/bunny-doctor LICENSE README.md "$bundle/"
+ln -s bunny-doctor "$bundle/appointment-watch"
 echo "$version" > "$bundle/VERSION"
 "$bundle/python/bin/python3" -B -m unittest -q
-name="Appointment-Watch-v$version-linux-$arch.tar.gz"
-tar -C "$scratch" -czf "$scratch/$name" appointment-watch
+name="bunny-doctor-v$version-linux-$arch.tar.gz"
+tar -C "$scratch" -czf "$scratch/$name" bunny-doctor
 # Exercise the extracted download away from the checkout and any user settings.
 mkdir "$scratch/extracted"
 tar -C "$scratch/extracted" -xzf "$scratch/$name"
 (
     cd "$scratch/extracted"
     export HOME="$scratch/test-home"
-    cli=./appointment-watch/appointment-watch
+    cli=./bunny-doctor/bunny-doctor
     [[ $("$cli" --version) == "$version" ]]
     "$cli" --help
     "$cli" init <<'INPUT'

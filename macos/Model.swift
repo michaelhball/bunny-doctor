@@ -252,7 +252,7 @@ enum AlertPermission {
         if let id = Bundle.main.bundleIdentifier,
            NSWorkspace.shared.open(pane.appending(queryItems: [URLQueryItem(name: "id", value: id)])) { return }
         if !NSWorkspace.shared.open(pane) {
-            problem = "Open System Settings → Notifications → Appointment Watch and turn on Allow Notifications."
+            problem = "Open System Settings → Notifications → bunny doctor and turn on Allow Notifications."
         }
     }
 

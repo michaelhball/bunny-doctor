@@ -68,7 +68,7 @@ struct SettingsView: View {
         .onChange(of: store.selection) { selected in
             if let pending, selected != pending.id { self.pending = nil }
         }
-        .alert("Appointment Watch", isPresented: Binding(get:{store.problem != nil}, set:{ if !$0 { store.problem = nil }})) {
+        .alert("bunny doctor", isPresented: Binding(get:{store.problem != nil}, set:{ if !$0 { store.problem = nil }})) {
             Button("OK") { store.problem = nil }
         } message: { Text(store.problem ?? "") }
     }
@@ -156,7 +156,7 @@ struct Editor: View {
                         Text("Waiting for notification permission. Choose Allow in the macOS prompt, or pause this search.")
                             .font(.callout)
                     } else if live != nil && live?.mail == false && store.alertPermission == .unavailable {
-                        Text("Turn on Allow Notifications for Appointment Watch, or enable email below.")
+                        Text("Turn on Allow Notifications for bunny doctor, or enable email below.")
                             .font(.callout)
                     }
                     if let last = live?.checked {

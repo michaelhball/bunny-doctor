@@ -50,7 +50,7 @@ def perform(request):
         desktop = subprocess.run([str(app), "--notify"], input=json.dumps(event), text=True,
                                  capture_output=True, timeout=20)
         if desktop.returncode and not config.get("email"):
-            raise RuntimeError("Enable Appointment Watch notifications in System Settings or configure email.")
+            raise RuntimeError("Enable bunny doctor notifications in System Settings or configure email.")
         if config.get("email"):
             monitor.deliver(config, title, message, smtp_password=request.get("password", ""))
 

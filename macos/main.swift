@@ -9,11 +9,11 @@ import UserNotifications
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
         let main = NSMenu()
-        let applicationItem = main.addItem(withTitle: "Appointment Watch", action: nil, keyEquivalent: "")
-        let applicationMenu = NSMenu(title: "Appointment Watch")
+        let applicationItem = main.addItem(withTitle: "bunny doctor", action: nil, keyEquivalent: "")
+        let applicationMenu = NSMenu(title: "bunny doctor")
         applicationMenu.addItem(withTitle: "Settings…", action: #selector(settings), keyEquivalent: ",").target = self
         applicationMenu.addItem(.separator())
-        applicationMenu.addItem(withTitle: "Quit Appointment Watch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        applicationMenu.addItem(withTitle: "Quit bunny doctor", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         applicationItem.submenu = applicationMenu
         let editItem = main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "")
         let edit = NSMenu(title: "Edit")
@@ -27,10 +27,10 @@ import UserNotifications
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
-        let icon = NSImage(systemSymbolName: "calendar", accessibilityDescription: "Appointment Watch")
+        let icon = NSImage(systemSymbolName: "calendar", accessibilityDescription: "bunny doctor")
         icon?.isTemplate = true
         item.button?.image = icon
-        item.button?.toolTip = "Appointment Watch"
+        item.button?.toolTip = "bunny doctor"
         store.begin()
         if store.profiles.isEmpty || store.problem != nil { settings() }
     }
@@ -47,7 +47,7 @@ import UserNotifications
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 850, height: 635),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
                              backing: .buffered, defer: false)
-            w.title = "Appointment Watch Settings"
+            w.title = "bunny doctor Settings"
             w.contentView = NSHostingView(rootView: SettingsView(store: store))
             w.isReleasedWhenClosed = false
             w.setFrameAutosaveName("AppointmentWatchSettings")
@@ -59,7 +59,7 @@ import UserNotifications
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let title = NSMenuItem(title: "Appointment Watch", action:nil, keyEquivalent:"")
+        let title = NSMenuItem(title: "bunny doctor", action:nil, keyEquivalent:"")
         menu.addItem(title)
         for p in store.profiles {
             let status: (label: String, symbol: String, color: NSColor?)
@@ -105,7 +105,7 @@ import UserNotifications
         }
         menu.addItem(.separator())
         menu.addItem(withTitle:"Settings…", action:#selector(settings), keyEquivalent:",").target = self
-        menu.addItem(withTitle:"Quit Appointment Watch", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
+        menu.addItem(withTitle:"Quit bunny doctor", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
     }
     func profile(_ sender:NSMenuItem) -> Profile? {
         store.profiles.first { $0.id.uuidString == sender.representedObject as? String }

@@ -44,7 +44,7 @@ def sign_and_notarize(archive, arch, tag, identity, profile, work, output):
     folder = work / arch
     folder.mkdir()
     run("ditto", "-x", "-k", archive, folder)
-    app = folder / "Appointment Watch.app"
+    app = folder / "bunny doctor.app"
     with (app / "Contents/Info.plist").open("rb") as stream:
         meta = plistlib.load(stream)
     if ("v" + meta["CFBundleShortVersionString"] != tag or
@@ -76,7 +76,7 @@ def sign_and_notarize(archive, arch, tag, identity, profile, work, output):
     run("xcrun", "stapler", "staple", app)
     run("xcrun", "stapler", "validate", app)
     run("spctl", "--assess", "--type", "execute", app)
-    final = output / f"Appointment-Watch-{tag}-{arch}.zip"
+    final = output / f"bunny-doctor-{tag}-{arch}.zip"
     run("ditto", "-c", "-k", "--keepParent", app, final)
     return final
 
@@ -105,22 +105,22 @@ def main():
         for artifact, arch in (("ARM64", "aarch64"), ("X64", "x86_64")):
             dest = work / f"Linux-{artifact}"
             run("gh", "run", "download", args.run_id, "-R", REPO,
-                "--name", f"Appointment-Watch-Linux-{artifact}", "--dir", dest)
-            name = f"Appointment-Watch-{args.tag}-linux-{arch}.tar.gz"
+                "--name", f"bunny-doctor-Linux-{artifact}", "--dir", dest)
+            name = f"bunny-doctor-{args.tag}-linux-{arch}.tar.gz"
             shutil.copyfile(dest / name, output / name)
             files.append(output / name)
         for artifact, arch in MAC_ARCHITECTURES.items():
             dest = work / artifact
             run("gh", "run", "download", args.run_id, "-R", REPO,
-                "--name", f"Appointment-Watch-{artifact}", "--dir", dest)
-            files.append(sign_and_notarize(dest / f"Appointment-Watch-{arch}.zip", arch, args.tag,
+                "--name", f"bunny-doctor-{artifact}", "--dir", dest)
+            files.append(sign_and_notarize(dest / f"bunny-doctor-{arch}.zip", arch, args.tag,
                                            identity, profile, work, output))
         names = [path.name for path in files]
         sums = subprocess.check_output(["shasum", "-a", "256", *names], cwd=output)
         checksum_file = output / "SHA256SUMS.txt"
         checksum_file.write_bytes(sums)
         run("gh", "release", "create", args.tag, "-R", REPO, "--verify-tag", "--draft",
-            "--title", f"bunny-doctor {args.tag}", "--generate-notes",
+            "--title", f"bunny doctor {args.tag}", "--generate-notes",
             *(output / name for name in names), checksum_file)
 
 

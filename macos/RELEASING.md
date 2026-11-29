@@ -4,7 +4,7 @@ The [Mac and Linux builds workflow](https://github.com/michaelhball/bunny-doctor
 
 ## Build locally
 
-Install Xcode command line tools and Python 3.11 or newer. From the repository root, run `macos/build.sh`. The archive for the current Mac appears in `dist/`. Unzip it and drag **Appointment Watch** to Applications. The app includes its own Python runtime.
+Install Xcode command line tools and Python 3.11 or newer. From the repository root, run `macos/build.sh`. The archive for the current Mac appears in `dist/`. Unzip it and drag **bunny doctor** to Applications. The app includes its own Python runtime.
 
 On a GNU/Linux x86-64 or ARM64 machine, run `linux/build.sh` from the repository root. The versioned CLI archive appears in `dist/`. It contains the launcher, checker and Python runtime.
 
@@ -17,7 +17,7 @@ On a GNU/Linux x86-64 or ARM64 machine, run `linux/build.sh` from the repository
 
 ```sh
 export DEVELOPER_ID_APPLICATION='Developer ID Application: Your Name (TEAMID)'
-export NOTARY_KEYCHAIN_PROFILE='appointment-watch'
+export NOTARY_KEYCHAIN_PROFILE='bunny-doctor'
 python3 macos/release.py v0.1.0 123456789
 ```
 

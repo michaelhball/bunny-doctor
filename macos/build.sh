@@ -7,7 +7,7 @@ mkdir -p "$out"
 out="$(cd "$out" && pwd)"
 scratch="$(mktemp -d)"
 trap 'rm -rf "$scratch"' EXIT
-app="$scratch/Appointment Watch.app"
+app="$scratch/bunny doctor.app"
 resources="$app/Contents/Resources"
 mkdir -p "$resources/checker" "$app/Contents/MacOS"
 arch="$(uname -m)"
@@ -29,7 +29,7 @@ fi
 codesign --force --deep --sign - "$app"
 codesign --verify --deep --strict "$app"
 "$app/Contents/MacOS/AppointmentWatch" --smoke-test
-archive="$scratch/Appointment-Watch-$arch.zip"
+archive="$scratch/bunny-doctor-$arch.zip"
 ditto -c -k --keepParent "$app" "$archive"
 mv -f "$archive" "$out/"
-echo "$out/Appointment-Watch-$arch.zip"
+echo "$out/bunny-doctor-$arch.zip"
