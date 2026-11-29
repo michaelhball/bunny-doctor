@@ -25,9 +25,11 @@ class MonitorTests(unittest.TestCase):
         self.path = Path(directory.name) / "config.json"
         self.enterContextCompat(redirect_stdout(io.StringIO()))
         self.enterContextCompat(redirect_stderr(io.StringIO()))
-        with patch("builtins.input", side_effect=["Clinic", BOOKING, PUBLIC, "", "", "n"]):
+        with patch("builtins.input", side_effect=["Clinic", BOOKING, PUBLIC, "", "", "", "n"]):
             monitor.configure(self.path)
         self.c = monitor.load(self.path)
+        self.assertEqual(self.c["timezone"], "local")
+        self.c["timezone"] = "Europe/Berlin"
 
     def enterContextCompat(self, context):
         context.__enter__()
@@ -56,6 +58,7 @@ class MonitorTests(unittest.TestCase):
                          [(date(2027,3,28),15),(date(2027,4,12),2)])
 
     def test_rolling_window(self):
+        self.c.pop("min_notice_days")
         self.c.update(window_days=1,include_today=False)
         result = {"availabilities":[{"date":"2027-01-05","slots":["2027-01-05T09:00:00+01:00",
                                                                   "2027-01-05T09:01:00+01:00"]}]}
@@ -63,6 +66,28 @@ class MonitorTests(unittest.TestCase):
             slots=api.matching_slots(self.c,datetime.fromisoformat("2027-01-04T09:00:00+01:00"))
         self.assertEqual(len(slots),1)
         self.assertEqual(slots[0].hour,8)
+
+    def test_minimum_notice_uses_local_midnight(self):
+        self.c.update(timezone="America/New_York", min_notice_days=2, window_days=3)
+        # Both appointments are on the 5th in Berlin. Only the second is on the 5th locally.
+        payload = {"availabilities":[{"date":"2027-02-05", "slots":[
+            "2027-02-05T05:55:00+01:00","2027-02-05T06:00:00+01:00"]}]}
+        with patch.object(api, "fetch_window", return_value=payload):
+            slots = api.matching_slots(self.c, datetime.fromisoformat("2027-02-03T17:00:00-05:00"))
+        self.assertEqual([s.hour for s in slots], [5])
+
+    def test_system_timezone_dst_cutoff(self):
+        import time
+        self.c.update(timezone="local", min_notice_days=1, window_days=1)
+        data = {"availabilities":[{"date":"2027-03-28","slots":[
+            "2027-03-28T10:00:00+02:00","2027-03-28T10:30:00+02:00"]}]}
+        try:
+            with patch.dict(os.environ, TZ="Europe/Berlin"), patch.object(api, "fetch_window", return_value=data):
+                time.tzset()
+                slots = api.matching_slots(self.c, datetime.fromisoformat("2027-03-27T10:00:00+01:00"))
+        finally:
+            time.tzset()
+        self.assertEqual(len(slots), 1)
 
     def test_failed_delivery_retries_and_earlier_only(self):
         a,b=[datetime.fromisoformat(f"2027-01-0{day}T09:00:00+00:00") for day in (5,6)]

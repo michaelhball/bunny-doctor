@@ -89,22 +89,48 @@ def fetch_window(params, start, days):
         raise
 
 
+def display_zone(config):
+    name = config.get("timezone", "local")
+    return None if name == "local" else ZoneInfo(name)
+
+
+def minimum_notice(config):
+    if "min_notice_days" in config:
+        days = config["min_notice_days"]
+        if type(days) is not int or days < 0:
+            raise ValueError("Minimum notice must be a nonnegative whole number of days.")
+        return days
+    return 0 if config.get("include_today", True) else 1
+
+
 def matching_slots(config, now=None):
-    zone = ZoneInfo(config.get("timezone", "Europe/Berlin"))
-    now = datetime.now(zone) if now is None else now.astimezone(zone)
-    start = now.date() if config["include_today"] else now.date() + timedelta(days=1)
+    zone = display_zone(config)
+    now = (now or datetime.now(timezone.utc)).astimezone(zone)
+    # Use the OS timezone at each target date, including future DST transitions.
+    def wall_time(value):
+        return value.replace(tzinfo=zone).astimezone(timezone.utc) if zone else value.astimezone(timezone.utc)
+
+    earliest_day = now.date() + timedelta(days=minimum_notice(config))
     if period := config.get("date_range"):
-        start = max(start, date.fromisoformat(period["start"]))
-        cutoff = datetime.combine(date.fromisoformat(period["end"]), time.max, zone)
+        earliest_day = max(earliest_day, date.fromisoformat(period["start"]))
+        cutoff = wall_time(datetime.combine(date.fromisoformat(period["end"]), time.max))
     else:
-        cutoff = now + timedelta(days=config["window_days"])
+        cutoff = wall_time(now.replace(tzinfo=None) + timedelta(days=config["window_days"]))
     excluded = {date.fromisoformat(item) for item in config.get("excluded_dates", [])}
     if before := config.get("before_date"):
-        cutoff = min(cutoff, datetime.combine(date.fromisoformat(before), datetime.min.time(), zone))
-        excluded.add(date.fromisoformat(before))
+        end_day = date.fromisoformat(before)
+        cutoff = min(cutoff, wall_time(datetime.combine(end_day, time.min)))
+        excluded.add(end_day)
+    earliest = max(now.astimezone(timezone.utc), wall_time(datetime.combine(earliest_day, time.min)))
+    if earliest > cutoff:
+        return []
+    # Doctolib Germany indexes requests by the practice's calendar date.
+    practice_zone = ZoneInfo("Europe/Berlin")
+    start = earliest.astimezone(practice_zone).date()
+    end = cutoff.astimezone(practice_zone).date()
     slots = set()
-    while start <= cutoff.date():
-        days = min(15, (cutoff.date() - start).days + 1)
+    while start <= end:
+        days = min(15, (end - start).days + 1)
         payload = fetch_window(config["filters"], start, days)
         if not isinstance(payload, dict) or not isinstance(payload.get("availabilities"), list):
             raise ValueError("Calendar response is missing its availability list.")
@@ -116,9 +142,11 @@ def matching_slots(config, now=None):
                 slot = datetime.fromisoformat(raw.replace("Z", "+00:00"))
                 if slot.tzinfo is None:
                     raise ValueError("Calendar timestamp has no timezone.")
-                local_date = slot.astimezone(zone).date()
-                if (local_date == day_date and start <= local_date < start + timedelta(days=days)
-                        and local_date not in excluded and now < slot <= cutoff):
-                    slots.add(slot.astimezone(timezone.utc))
+                instant = slot.astimezone(timezone.utc)
+                if (start <= day_date < start + timedelta(days=days)
+                        and instant.astimezone(practice_zone).date() == day_date
+                        and earliest <= instant <= cutoff and instant > now.astimezone(timezone.utc)
+                        and instant.astimezone(zone).date() not in excluded):
+                    slots.add(instant)
         start += timedelta(days=days)
     return sorted(slots)

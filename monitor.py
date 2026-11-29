@@ -17,9 +17,8 @@ import sys
 import tempfile
 import time
 from urllib.parse import urlencode
-from zoneinfo import ZoneInfo
 
-from availability import ENDPOINT, calendar_filters, matching_slots
+from availability import ENDPOINT, calendar_filters, display_zone, matching_slots, minimum_notice
 
 DEFAULT_CONFIG = Path.home() / ".config/migs-doctolib/config.json"
 
@@ -69,8 +68,9 @@ def configure(path):
         period = {"start": start, "end": input("Last date YYYY-MM-DD (inclusive): ").strip()}
     else:
         days = int(input("How many days ahead? [14]: ").strip() or "14")
-    config = dict(name=name, booking_url=booking, filters=filters, timezone="Europe/Berlin",
-                  window_days=days, date_range=period, include_today=True, excluded_dates=[], before_date=None,
+    notice = int(input("Minimum notice in calendar days (0 today, 1 tomorrow) [0]: ").strip() or "0")
+    config = dict(name=name, booking_url=booking, filters=filters, timezone="local",
+                  window_days=days, date_range=period, min_notice_days=notice, excluded_dates=[], before_date=None,
                   interval_minutes=15, alert_mode="earlier", campaign="first-search",
                   desktop=sys.platform == "darwin", email=None)
     validate(config)
@@ -91,7 +91,7 @@ def validate(c):
         raise ValueError("interval_minutes must be a positive integer.")
     if c["alert_mode"] not in ("earlier", "all_new"):
         raise ValueError("Choose earlier or all_new for alert_mode.")
-    if type(c["include_today"]) is not bool or type(c["desktop"]) is not bool:
+    if type(c.get("include_today", True)) is not bool or type(c["desktop"]) is not bool:
         raise ValueError("include_today and desktop must be JSON booleans.")
     if c["desktop"] and sys.platform != "darwin":
         raise ValueError("Desktop alerts require macOS. Set desktop to false for console or email alerts.")
@@ -99,7 +99,8 @@ def validate(c):
         if date.fromisoformat(period["start"]) > date.fromisoformat(period["end"]):
             raise ValueError("date_range.start must be on or before date_range.end.")
     calendar_filters(c["booking_url"], ENDPOINT + "?" + urlencode(c["filters"]))
-    ZoneInfo(c["timezone"])
+    display_zone(c)
+    minimum_notice(c)
     if email := c.get("email"):
         for key in ("host", "username", "to"):
             if not email.get(key):
@@ -201,13 +202,13 @@ def check(path, c):
         key = hashlib.sha256(json.dumps(identity, sort_keys=True).encode()).hexdigest()
         if state.get("key") != key:
             state = {"key": key}
-        checked = datetime.now().astimezone().isoformat()
+        checked = datetime.now().astimezone(display_zone(c)).isoformat()
         try:
             slots = [s.isoformat() for s in matching_slots(c)]
             state.update(last_success=checked)
             fresh = new_slots(c, slots, state)
             if fresh:
-                zone = ZoneInfo(c["timezone"])
+                zone = display_zone(c)
                 times = [datetime.fromisoformat(s).astimezone(zone).strftime("%a %d %b %Y %H:%M %Z")
                          for s in fresh]
                 deliver(c, f"Appointment available · {c['name']}", "\n".join([*times, c["booking_url"]]))
@@ -251,7 +252,17 @@ def main():
         return 0
     if args.command == "status":
         state = private_dir(path) / "state.json"
-        print(state.read_text() if state.exists() else "No checks recorded.")
+        if state.exists():
+            data = load(state)
+            zone = display_zone(load(path))
+            for key in ("checked_at", "last_success", "earliest"):
+                if data.get(key):
+                    data[key] = datetime.fromisoformat(data[key]).astimezone(zone).isoformat()
+            if "seen" in data:
+                data["seen"] = [datetime.fromisoformat(s).astimezone(zone).isoformat() for s in data["seen"]]
+            print(json.dumps(data, indent=2))
+        else:
+            print("No checks recorded.")
         return 0
     while True:
         config = load(path)
