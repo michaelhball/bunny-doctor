@@ -10,6 +10,19 @@ import UserNotifications
     private var changes: AnyCancellable?
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
+        let main = NSMenu()
+        let applicationItem = main.addItem(withTitle: "Appointment Watch", action: nil, keyEquivalent: "")
+        let applicationMenu = NSMenu(title: "Appointment Watch")
+        applicationMenu.addItem(withTitle: "Quit Appointment Watch", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        applicationItem.submenu = applicationMenu
+        let editItem = main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "")
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        editItem.submenu = edit
+        NSApp.mainMenu = main
         item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         let menu = NSMenu()
         menu.delegate = self
@@ -143,6 +156,10 @@ if CommandLine.arguments.contains("--notify") {
             guard restored.profiles == [second, p], !second.enabled else { throw AppFailure("Config persistence failed.") }
             p.record(Reply(ok: true))
             guard !p.canReport, p.failures == 0 else { throw AppFailure("Recovery did not clear the failure count.") }
+            let privateLink = p.bookingURL + "&masterPatientUuid=fictional&patientUuid=example"
+            guard bookingLinkWithoutPatientID(privateLink) == p.bookingURL else {
+                throw AppFailure("Pasting must preserve calendar filters and remove patient IDs.")
+            }
             let response = try await Engine.run("validate", p)
             print(response.ok ? "Bundled checker OK" : response.message ?? "Invalid config")
             exit(response.ok ? 0 : 1)

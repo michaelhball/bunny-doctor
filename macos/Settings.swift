@@ -81,6 +81,25 @@ struct Editor: View {
     var live: Profile? { store.profiles.first { $0.id == draft.id } }
     var busy: Bool { working || store.busy.contains(draft.id) }
 
+    func setBookingLink(_ value: String) {
+        let link = bookingLinkWithoutPatientID(value)
+        if link != draft.bookingURL { draft.availabilityURL = "" }
+        draft.bookingURL = link
+    }
+
+    func pasteBookingLink() {
+        let clipboard = NSPasteboard.general
+        let text = clipboard.string(forType: .URL) ?? clipboard.string(forType: .string) ?? ""
+        let link = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let url = URLComponents(string: link), url.scheme == "https", url.host == "www.doctolib.de",
+              url.user == nil, url.password == nil, url.port == nil else {
+            feedback = "Copy the Doctolib dates-page address in your browser, then click Paste."
+            return
+        }
+        setBookingLink(link)
+        feedback = "Booking link pasted."
+    }
+
     func date(_ key: WritableKeyPath<Profile, String>) -> Binding<Date> {
         Binding(get: { Day.formatter.date(from: draft[keyPath:key]) ?? Date() },
                 set: { draft[keyPath:key] = Day.string($0) })
@@ -160,9 +179,12 @@ struct Editor: View {
                         Text("1. In the browser where you use Doctolib, open your doctor’s profile and start booking. Choose the location, insurance, patient status and visit reason when asked.")
                         Text("2. Stop at the calendar, before choosing a time. Press ⌘L, then ⌘C to copy the full address. Paste it below with ⌘V, including everything after the question mark.")
                     }.fixedSize(horizontal: false, vertical: true)
-                    TextField("Booking link", text: Binding(get: {draft.bookingURL}, set: {
-                        draft.bookingURL = $0; draft.availabilityURL = ""
-                    }), prompt: Text("Paste the address of the dates page"))
+                    LabeledContent("Booking link") {
+                        TextField("Booking link", text: Binding(get: { draft.bookingURL }, set: setBookingLink),
+                                  prompt: Text("Paste the dates-page address"))
+                            .labelsHidden().textFieldStyle(.roundedBorder)
+                        Button("Paste") { pasteBookingLink() }
+                    }
                     DisclosureGroup("Example with Dr Moreau", isExpanded: $showingExample) {
                         VStack(alignment: .leading, spacing: 6) {
                             Text("Imagine booking a first consultation with Dr Moreau in Berlin. Once you reach the dates, the address contains /booking/availabilities followed by your selections.")
@@ -226,7 +248,7 @@ struct Editor: View {
             }.padding()
         }.sheet(isPresented: $picking) {
             PickerSheet(initial: draft.bookingURL) { booking, request in
-                draft.bookingURL = booking; draft.availabilityURL = request
+                setBookingLink(booking); draft.availabilityURL = request
             }
         }
     }

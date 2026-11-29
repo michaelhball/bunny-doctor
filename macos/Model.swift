@@ -54,6 +54,17 @@ struct Profile: Codable, Identifiable, Equatable {
     }
 }
 
+func bookingLinkWithoutPatientID(_ text: String) -> String {
+    guard var url = URLComponents(string: text), let items = url.percentEncodedQueryItems else { return text }
+    let publicItems = items.filter {
+        let key = ($0.name.removingPercentEncoding ?? $0.name).lowercased()
+        return key != "masterpatientuuid" && key != "patientuuid"
+    }
+    guard publicItems.count != items.count else { return text }
+    url.percentEncodedQueryItems = publicItems.isEmpty ? nil : publicItems
+    return url.string ?? text
+}
+
 enum Day {
     static var formatter: DateFormatter {
         let f = DateFormatter()
@@ -159,6 +170,9 @@ enum AlertPermission {
             if (try? FileManager.default.attributesOfItem(atPath: file.path)) != nil {
                 try Self.verifyPrivate(file, type: .typeRegular)
                 profiles = try JSONDecoder().decode([Profile].self, from: Data(contentsOf: file))
+                for i in profiles.indices {
+                    profiles[i].bookingURL = bookingLinkWithoutPatientID(profiles[i].bookingURL)
+                }
             }
         } catch {
             healthyStorage = false
