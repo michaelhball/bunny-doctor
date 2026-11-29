@@ -174,13 +174,13 @@ struct Editor: View {
             }.padding()
             Divider()
             Form {
-                if let live, live.enabled, live.ok == false, (live.failures ?? 0) >= 2 {
+                if let live, let guidance = live.failureGuidance {
                     Section("Monitor status") {
-                        Text("\(live.failures ?? 0) consecutive checks failed.")
-                        if !live.canReport {
-                            Text("Check your internet connection. The next check is scheduled automatically.")
-                        } else {
-                            Link("Review an issue draft on GitHub…", destination: issueURL(live))
+                        Text(guidance)
+                        if live.canReport {
+                            Link("Review report on GitHub…", destination: issueURL(live))
+                            Text("The public issue draft includes the error category and failure count. You choose whether to submit it.")
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }

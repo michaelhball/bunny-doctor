@@ -27,7 +27,22 @@ struct Profile: Codable, Identifiable, Equatable {
     var failures: Int?
     var kind: String?
 
-    var canReport: Bool { enabled && ok == false && (failures ?? 0) >= 2 && kind != "connection" }
+    var nonConnectionFailures: Int?
+
+    private var reportableStreak: Int {
+        guard ok == false, kind != "connection" else { return 0 }
+        // Older configs only recorded the category of their most recent failure.
+        return nonConnectionFailures ?? 1
+    }
+
+    var canReport: Bool { enabled && reportableStreak >= 2 }
+
+    var failureGuidance: String? {
+        guard enabled, ok == false else { return nil }
+        if kind == "connection" { return "Check your internet connection. Monitoring retries automatically." }
+        if canReport { return "Checks keep failing. You can report this while monitoring retries." }
+        return "Monitoring will retry automatically. No action needed yet."
+    }
 
     mutating func copyMonitoringState(from other: Profile) {
         enabled = other.enabled
@@ -35,6 +50,7 @@ struct Profile: Codable, Identifiable, Equatable {
         checked = other.checked
         result = other.result
         ok = other.ok
+        nonConnectionFailures = other.nonConnectionFailures
         failures = other.failures
         kind = other.kind
     }
@@ -48,6 +64,7 @@ struct Profile: Codable, Identifiable, Equatable {
     mutating func record(_ reply: Reply) {
         checked = Date()
         result = reply.message
+        nonConnectionFailures = reply.ok || reply.kind == "connection" ? 0 : reportableStreak + 1
         ok = reply.ok
         failures = reply.ok ? 0 : (failures ?? 0) + 1
         kind = reply.kind
@@ -268,7 +285,7 @@ enum AlertPermission {
     func toggle(_ old: Profile) {
         guard !busy.contains(old.id), var p = profiles.first(where: { $0.id == old.id }) else { return }
         p.enabled.toggle()
-        if p.enabled { p.campaign = UUID().uuidString; p.checked = nil; p.result = nil; p.ok = nil; p.failures = 0; p.kind = nil }
+        if p.enabled { p.campaign = UUID().uuidString; p.checked = nil; p.result = nil; p.ok = nil; p.failures = 0; p.nonConnectionFailures = 0; p.kind = nil }
         do {
             try put(p)
             if p.enabled { prepareAlerts() }

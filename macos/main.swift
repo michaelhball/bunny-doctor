@@ -62,19 +62,36 @@ import UserNotifications
         let title = NSMenuItem(title: "Appointment Watch", action:nil, keyEquivalent:"")
         menu.addItem(title)
         for p in store.profiles {
-            let status: (label: String, symbol: String)
+            let status: (label: String, symbol: String, color: NSColor?)
             if !p.enabled {
-                status = ("Paused", "pause.circle")
+                status = ("Paused", "pause.circle", nil)
             } else {
                 switch p.ok {
-                case true: status = ("Last check succeeded", "checkmark.circle")
-                case false: status = ("Last check failed", "exclamationmark.circle")
-                default: status = ("Waiting for first check", "clock")
+                case true: status = ("Last check succeeded", "circle.fill", .systemGreen)
+                case false: status = ("Last check failed", "circle.fill", .systemRed)
+                default: status = ("Waiting for first check", "clock", nil)
                 }
             }
-            let row = NSMenuItem(title: "\(p.name) · \(status.label)", action: nil, keyEquivalent: "")
-            row.image = NSImage(systemSymbolName: status.symbol, accessibilityDescription: nil)
+            let row = NSMenuItem(title: p.name, action: nil, keyEquivalent: "")
+            let image = NSImage(systemSymbolName: status.symbol, accessibilityDescription: nil)
+            if let color = status.color {
+                let dot = image?.withSymbolConfiguration(NSImage.SymbolConfiguration(paletteColors: [color]))
+                dot?.isTemplate = false
+                row.image = dot
+            } else { row.image = image }
+            row.toolTip = status.label
+            row.setAccessibilityLabel("\(p.name), \(status.label)")
             let sub = NSMenu()
+            if let guidance = p.failureGuidance {
+                let hint = sub.addItem(withTitle: guidance, action: nil, keyEquivalent: "")
+                hint.isEnabled = false
+                if p.canReport {
+                    let report = sub.addItem(withTitle: "Review report on GitHub…", action: #selector(reportFailure(_:)), keyEquivalent: "")
+                    report.target = self
+                    report.representedObject = p.id.uuidString
+                }
+                sub.addItem(.separator())
+            }
             let toggle = sub.addItem(withTitle:p.enabled ? "Pause monitoring" : "Start monitoring",
                                      action:#selector(toggle(_:)), keyEquivalent:"")
             toggle.target = self; toggle.representedObject = p.id.uuidString
@@ -92,6 +109,9 @@ import UserNotifications
     }
     func profile(_ sender:NSMenuItem) -> Profile? {
         store.profiles.first { $0.id.uuidString == sender.representedObject as? String }
+    }
+    @objc func reportFailure(_ sender: NSMenuItem) {
+        if let p = profile(sender), p.canReport { NSWorkspace.shared.open(issueURL(p)) }
     }
     @objc func toggle(_ sender:NSMenuItem) { if let p=profile(sender) { store.toggle(p) } }
     @objc func edit(_ sender:NSMenuItem) { store.selection = profile(sender)?.id; settings() }
@@ -151,6 +171,8 @@ if CommandLine.arguments.contains("--notify") {
             guard !p.canReport else { throw AppFailure("One failure should be silent.") }
             p.record(Reply(ok: false, kind: "connection"))
             guard !p.canReport else { throw AppFailure("Connectivity should not prompt a report.") }
+            p.record(Reply(ok: false, kind: "calendar"))
+            guard !p.canReport else { throw AppFailure("An internet failure should interrupt the reportable streak.") }
             p.record(Reply(ok: false, kind: "calendar"))
             guard p.canReport, !issueURL(p).absoluteString.contains("doctolib.de"),
                   !issueURL(p).absoluteString.contains("Offline") else { throw AppFailure("Issue draft failed privacy check.") }

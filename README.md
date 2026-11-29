@@ -11,7 +11,7 @@ bunny-doctor checks for openings with a doctor you choose on Doctolib Germany. Y
 3. Choose **Email me as well** if you want appointment emails. Enter the SMTP details and choose **Test email and save**. The password is stored in your login Keychain. Otherwise, **Save config** and allow macOS notifications when you start monitoring.
 4. Select **Start monitoring**. Add more doctors with **+**. Pause a config after booking and start it again whenever you need a fresh search. The app checks while open and the Mac is awake. Enable **Open at login** if you want it to resume automatically.
 
-Click the calendar icon in the menu bar to see each search’s status. The menu shows whether the last check succeeded or failed, the search is waiting for its first check, or monitoring is paused. A failed check makes no sound and sends no email. Settings shows which doctor was affected. After two consecutive failures, it offers a GitHub issue draft for errors other than connectivity. The draft includes the error category and count. You review and submit it yourself. A successful check clears the failure count.
+Click the calendar icon in the menu bar to see each search’s status. A green dot means the last check succeeded. A red dot means it failed. Open the search’s submenu for guidance. Monitoring retries automatically. After two consecutive failures unrelated to connectivity, the submenu and Settings offer a GitHub report for you to review. Connection failures show a reminder to check your internet. The draft includes the error category and count. You review and submit it yourself. A successful check clears the failure count.
 
 ## Linux CLI download
 
