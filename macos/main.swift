@@ -124,6 +124,25 @@ if CommandLine.arguments.contains("--notify") {
     p.bookingURL = "https://www.doctolib.de/test/booking/availabilities?placeId=practice-1&motiveIds%5B%5D=2&agenda_ids%5B%5D=3"
     Task {
         do {
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            let store = Store(directory: directory)
+            var second = Profile()
+            second.name = "Paused example"
+            try store.put(second)
+            p.enabled = true
+            p.record(Reply(ok: false, kind: "calendar"))
+            guard !p.canReport else { throw AppFailure("One failure should be silent.") }
+            p.record(Reply(ok: false, kind: "connection"))
+            guard !p.canReport else { throw AppFailure("Connectivity should not prompt a report.") }
+            p.record(Reply(ok: false, kind: "calendar"))
+            guard p.canReport, !issueURL(p).absoluteString.contains("doctolib.de"),
+                  !issueURL(p).absoluteString.contains("Offline") else { throw AppFailure("Issue draft failed privacy check.") }
+            try store.put(p)
+            let restored = Store(directory: directory)
+            guard restored.profiles == [second, p], !second.enabled else { throw AppFailure("Config persistence failed.") }
+            p.record(Reply(ok: true))
+            guard !p.canReport, p.failures == 0 else { throw AppFailure("Recovery did not clear the failure count.") }
             let response = try await Engine.run("validate", p)
             print(response.ok ? "Bundled checker OK" : response.message ?? "Invalid config")
             exit(response.ok ? 0 : 1)

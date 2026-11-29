@@ -26,6 +26,32 @@ struct Profile: Codable, Identifiable, Equatable {
     var ok: Bool?
     var failures: Int?
     var kind: String?
+
+    var canReport: Bool { enabled && ok == false && (failures ?? 0) >= 2 && kind != "connection" }
+
+    mutating func copyMonitoringState(from other: Profile) {
+        enabled = other.enabled
+        campaign = other.campaign
+        checked = other.checked
+        result = other.result
+        ok = other.ok
+        failures = other.failures
+        kind = other.kind
+    }
+
+    func hasEdits(comparedTo saved: Profile) -> Bool {
+        var copy = self
+        copy.copyMonitoringState(from: saved)
+        return copy != saved
+    }
+
+    mutating func record(_ reply: Reply) {
+        checked = Date()
+        result = reply.message
+        ok = reply.ok
+        failures = reply.ok ? 0 : (failures ?? 0) + 1
+        kind = reply.kind
+    }
 }
 
 enum Day {
@@ -111,14 +137,16 @@ enum Engine {
     private var timer: Timer?
     private var healthyStorage = true
 
-    init() {
-        let parent = FileManager.default.homeDirectoryForCurrentUser
+    init(directory: URL? = nil) {
+        let parent = directory ?? FileManager.default.homeDirectoryForCurrentUser
             .appendingPathComponent("Library/Application Support/Migs Doctolib")
         file = parent.appendingPathComponent("profiles.json")
         do {
             try FileManager.default.createDirectory(at: parent, withIntermediateDirectories: true,
                                                     attributes: [.posixPermissions: 0o700])
-            if FileManager.default.fileExists(atPath: file.path) {
+            try Self.verifyPrivate(parent, type: .typeDirectory)
+            if (try? FileManager.default.attributesOfItem(atPath: file.path)) != nil {
+                try Self.verifyPrivate(file, type: .typeRegular)
                 profiles = try JSONDecoder().decode([Profile].self, from: Data(contentsOf: file))
             }
         } catch {
@@ -126,6 +154,15 @@ enum Engine {
             problem = "Could not load saved configs: " + error.localizedDescription
         }
         selection = profiles.first?.id
+    }
+
+    private static func verifyPrivate(_ url: URL, type: FileAttributeType) throws {
+        let fields = try FileManager.default.attributesOfItem(atPath: url.path)
+        guard fields[.type] as? FileAttributeType == type,
+              (fields[.ownerAccountID] as? NSNumber)?.uint32Value == getuid(),
+              let mode = fields[.posixPermissions] as? NSNumber, mode.intValue & 0o077 == 0 else {
+            throw AppFailure("Saved configs require a private file and directory owned by your account.")
+        }
     }
 
     func persist(_ next: [Profile]) throws {
@@ -158,8 +195,13 @@ enum Engine {
         do {
             try put(p)
             if p.enabled {
-                UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
-                check(p)
+                busy.insert(p.id)
+                let id = p.id
+                Task {
+                    _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound])
+                    busy.remove(id)
+                    if let current = profiles.first(where: { $0.id == id && $0.enabled }) { check(current) }
+                }
             }
         } catch { problem = error.localizedDescription }
     }
@@ -179,11 +221,7 @@ enum Engine {
     }
     private func finished(_ p: Profile, _ reply: Reply) throws {
         guard var latest = profiles.first(where: { $0.id == p.id }) else { return }
-        latest.checked = Date()
-        latest.result = reply.message
-        latest.ok = reply.ok
-        latest.failures = reply.ok ? 0 : (latest.failures ?? 0) + 1
-        latest.kind = reply.kind
+        latest.record(reply)
         try put(latest)
     }
 }

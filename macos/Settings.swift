@@ -101,11 +101,7 @@ struct Editor: View {
                     }
                     if !password.isEmpty { try Password.save(secret, for: p) }
                 }
-                p.enabled = live?.enabled ?? false
-                p.campaign = live?.campaign ?? p.campaign
-                p.checked = live?.checked
-                p.result = live?.result
-                p.ok = live?.ok; p.failures = live?.failures; p.kind = live?.kind
+                if let live { p.copyMonitoringState(from: live) }
                 try store.put(p); password = ""; draft = p; saved(p.id)
                 feedback = testEmail ? "Test email sent. Settings saved." : "Settings saved."
             } catch { feedback = error.localizedDescription }
@@ -123,15 +119,16 @@ struct Editor: View {
                 }; Spacer()
                 if let live {
                     Button(live.enabled ? "Pause" : "Start monitoring") { store.toggle(live) }
-                        .disabled(busy || draft != live && (draft.name != live.name || draft.bookingURL != live.bookingURL))
+                        .disabled(busy || !live.enabled && (draft.hasEdits(comparedTo: live) || !password.isEmpty))
+                        .help("Save edited settings before starting a search.")
                 }
             }.padding()
             Divider()
             Form {
-                if let live, live.ok == false, (live.failures ?? 0) >= 2 {
+                if let live, live.enabled, live.ok == false, (live.failures ?? 0) >= 2 {
                     Section("Monitor status") {
                         Text("\(live.failures ?? 0) consecutive checks failed.")
-                        if live.kind == "connection" {
+                        if !live.canReport {
                             Text("Check your internet connection. The next check is scheduled automatically.")
                         } else {
                             Link("Review an issue draft on GitHub…", destination: issueURL(live))
