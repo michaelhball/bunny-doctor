@@ -161,6 +161,7 @@ struct Editor: View {
                                 "Earliest · In \(draft.notice) days", value: $draft.notice, in: 0...730)
                     LabeledContent("Check frequency") {
                         TextField("Minutes", value: $draft.interval, format: .number.grouping(.never))
+                            .labelsHidden().accessibilityLabel("Check frequency in minutes")
                             .frame(width: 55).multilineTextAlignment(.trailing)
                         Text("minutes")
                     }
