@@ -1,4 +1,4 @@
-"""Check or update the pinned stable macOS CPython distribution."""
+"""Check or update the pinned stable macOS and Linux CPython distributions."""
 import argparse
 import json
 from pathlib import Path
@@ -6,7 +6,7 @@ import re
 import sys
 from urllib.request import urlopen
 
-LOCK = Path(__file__).resolve().parents[1] / "macos/runtime.json"
+LOCK = Path(__file__).with_name("runtime.json")
 RELEASE = "https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest"
 
 
@@ -19,16 +19,18 @@ def latest():
     versions = {}
     for asset in data["assets"]:
         match = re.fullmatch(r"cpython-(3\.\d+\.\d+)\+" + tag +
-                             r"-(aarch64|x86_64)-apple-darwin-install_only_stripped\.tar\.gz", asset["name"])
+                             r"-((?:aarch64|x86_64)-(?:apple-darwin|unknown-linux-gnu))-install_only_stripped\.tar\.gz", asset["name"])
         if match:
             digest = asset.get("digest") or ""
             if not re.fullmatch("sha256:[a-f0-9]{64}", digest):
                 raise ValueError("Missing release digest.")
-            version, arch = match.groups()
-            versions.setdefault(version, {})[arch] = digest.removeprefix("sha256:")
+            version, target = match.groups()
+            versions.setdefault(version, {})[target] = digest.removeprefix("sha256:")
     version = max(versions, key=lambda v: tuple(map(int, v.split("."))))
-    if versions[version].keys() != {"aarch64", "x86_64"}:
-        raise ValueError("Expected both Mac architectures.")
+    targets = {f"{arch}-{platform}" for arch in ("aarch64", "x86_64")
+               for platform in ("apple-darwin", "unknown-linux-gnu")}
+    if versions[version].keys() != targets:
+        raise ValueError("Expected Apple Silicon, Intel Mac and both GNU/Linux architectures.")
     return dict(release=tag, python=version, sha256=versions[version])
 
 

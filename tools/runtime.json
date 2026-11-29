@@ -1,0 +1,10 @@
+{
+  "release": "20261124",
+  "python": "3.15.2",
+  "sha256": {
+    "aarch64-apple-darwin": "2cc8874f034f7a0deff879530020108ebe6d318f5e8c6689673a866ab5fb7fdc",
+    "aarch64-unknown-linux-gnu": "dac9832fe240524c092015b99ed76fcef1a32a096d744fcb39eafa980d1a0ffa",
+    "x86_64-apple-darwin": "f076837c5fb804e6f200841c3be3b2050633f7e19ea97934f81fd9727ada6b71",
+    "x86_64-unknown-linux-gnu": "d94bcba1ca1c63f591fa63109c3eeaacc76ee6796844ac7bdf2ae10715646f05"
+  }
+}

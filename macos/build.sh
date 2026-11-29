@@ -12,16 +12,7 @@ resources="$app/Contents/Resources"
 mkdir -p "$resources/checker" "$app/Contents/MacOS"
 arch="$(uname -m)"
 case "$arch" in arm64) target=aarch64 ;; x86_64) target=x86_64 ;; *) exit 1 ;; esac
-read -r release version checksum < <(python3 -c 'import json,sys; d=json.load(open("macos/runtime.json")); print(d["release"],d["python"],d["sha256"][sys.argv[1]])' "$target")
-asset="cpython-${version}%2B${release}-${target}-apple-darwin-install_only_stripped.tar.gz"
-curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-  "https://github.com/astral-sh/python-build-standalone/releases/download/$release/$asset" -o "$scratch/runtime.tar.gz"
-echo "$checksum  $scratch/runtime.tar.gz" | shasum -a 256 -c -
-tar xzf "$scratch/runtime.tar.gz" -C "$resources"
-# The app never installs packages. Exclude pip and its vendored dependency tree.
-stdlib="$resources/python/lib/python${version%.*}"
-rm -rf "$stdlib"/site-packages/pip "$stdlib"/site-packages/pip-*.dist-info "$stdlib/ensurepip"
-rm -f "$resources/python/bin"/pip*
+tools/bundle-runtime.sh "$target-apple-darwin" "$resources"
 cp availability.py monitor.py macos/bridge.py "$resources/checker/"
 cp macos/AppIcon.icns "$resources/"
 cp LICENSE "$resources/MIT-LICENSE.txt"
