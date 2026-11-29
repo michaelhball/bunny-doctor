@@ -144,7 +144,7 @@ def setup_email(path):
         print("macOS Keychain will prompt for your SMTP password.")
         subprocess.run(["/usr/bin/security", "add-generic-password", "-U", "-s",
                         keychain_service(email), "-a", username, "-w"], check=True)
-    deliver({"email": email, "desktop": False}, "migs-doctolib email test",
+    deliver({"email": email, "desktop": False}, "bunny-doctor email test",
             "Your appointment monitor can send alerts to this address.")
     with lock(path):
         config = load(path)

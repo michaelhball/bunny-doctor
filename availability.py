@@ -75,7 +75,7 @@ def calendar_filters(booking_url, availability_url=None):
 def fetch_window(params, start, days):
     query = urlencode({**params, "start_date": start.isoformat(), "limit": max(2, days)})
     request = Request(ENDPOINT + "?" + query, headers={
-        "Accept": "application/json", "User-Agent": "migs-doctolib/1.0"})
+        "Accept": "application/json", "User-Agent": "bunny-doctor/1.0"})
     try:
         with build_opener(CalendarRedirectHandler()).open(request, timeout=25) as response:
             body = response.read(MAX_CALENDAR_BYTES + 1)

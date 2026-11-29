@@ -11,7 +11,7 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
-REPO = "michaelhball/migs-doctolib"
+REPO = "michaelhball/bunny-doctor"
 MAC_ARCHITECTURES = {"ARM64": "arm64", "X64": "x86_64"}
 # Thin and universal Mach-O files in either byte order.
 MACH_O = {bytes.fromhex(word) for word in (
@@ -120,7 +120,7 @@ def main():
         checksum_file = output / "SHA256SUMS.txt"
         checksum_file.write_bytes(sums)
         run("gh", "release", "create", args.tag, "-R", REPO, "--verify-tag", "--draft",
-            "--title", f"Appointment Watch {args.tag}", "--generate-notes",
+            "--title", f"bunny-doctor {args.tag}", "--generate-notes",
             *(output / name for name in names), checksum_file)
 
 

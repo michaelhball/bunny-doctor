@@ -1,10 +1,10 @@
-# migs-doctolib
+# bunny-doctor
 
-Get a local alert when an appointment opens with a doctor you choose on Doctolib Germany. By default the monitor looks 14 days ahead, includes same-day cancellations, and alerts again only when a strictly earlier time appears. You book the appointment yourself on Doctolib.
+bunny-doctor checks for openings with a doctor you choose on Doctolib Germany. You can run it from the Appointment Watch menu bar app on macOS or from the command line on Linux. By default the monitor looks 14 days ahead, includes same-day cancellations, and alerts again only when a strictly earlier time appears. You book the appointment yourself on Doctolib.
 
 ## Mac menu bar app
 
-**Appointment Watch** runs on macOS 13 or later. For a published version, download the ZIP for your Mac from [Releases](https://github.com/michaelhball/migs-doctolib/releases), unzip it and drag the app to Applications. Choose **arm64** for an Apple chip and **x86_64** for Intel. Until the first notarized release is published, developers can build locally with `macos/build.sh`. [Build and release guide](macos/RELEASING.md)
+**Appointment Watch** runs on macOS 13 or later. For a published version, download the ZIP for your Mac from [Releases](https://github.com/michaelhball/bunny-doctor/releases), unzip it and drag the app to Applications. Choose **arm64** for an Apple chip and **x86_64** for Intel. Until the first notarized release is published, developers can build locally with `macos/build.sh`. [Build and release guide](macos/RELEASING.md)
 
 1. Open **Appointment Watch → Create a config**. In the browser where you use Doctolib, open your doctor’s profile, start booking and answer the location, insurance, patient status and visit reason questions. When you reach the calendar, before picking a time, press **⌘L**, then **⌘C**. Paste that full address into **Booking link**, including its query string. Expand **Example with Dr Moreau** to see what it looks like. Alternatively, use **Choose calendar…** to make the same selections in the app’s separate browser, then click **Use this calendar**.
 2. Give the config a name. Pick a rolling window or fixed dates, the earliest day you can attend and how frequently to check. The defaults are today through the next 14 days, checked every 15 minutes. Dates and alerts follow the Mac’s local timezone.
@@ -15,7 +15,7 @@ The menu bar shows a green check when every active config’s latest search succ
 
 ## Linux CLI download
 
-Starting with the first public release (v0.1.0), [Releases](https://github.com/michaelhball/migs-doctolib/releases) includes a standalone CLI for GNU/Linux. Run `uname -m` to choose **x86_64** (Intel/AMD) or **aarch64** (ARM64). The archive includes Python. Keep the extracted directory together. The packaged builds target glibc-based distributions and are tested on Ubuntu 24.04 with system CA certificates and timezone data installed.
+Starting with the first public release (v0.1.0), [Releases](https://github.com/michaelhball/bunny-doctor/releases) includes a standalone CLI for GNU/Linux. Run `uname -m` to choose **x86_64** (Intel/AMD) or **aarch64** (ARM64). The archive includes Python. Keep the extracted directory together. The packaged builds target glibc-based distributions and are tested on Ubuntu 24.04 with system CA certificates and timezone data installed.
 
 For example, on x86-64 with version 0.1.0:
 

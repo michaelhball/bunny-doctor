@@ -233,7 +233,7 @@ struct Editor: View {
 }
 
 func issueURL(_ profile: Profile) -> URL {
-    var url = URLComponents(string: "https://github.com/michaelhball/migs-doctolib/issues/new")!
+    var url = URLComponents(string: "https://github.com/michaelhball/bunny-doctor/issues/new")!
     let categories = ["calendar", "app", "email", "checker"]
     let kind = categories.contains(profile.kind ?? "") ? profile.kind! : "checker"
     let body = "macOS menu bar app. Consecutive failed checks: \(profile.failures ?? 0). Category: \(kind)."

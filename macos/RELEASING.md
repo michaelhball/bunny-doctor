@@ -1,6 +1,6 @@
-# Release Appointment Watch
+# Releasing bunny-doctor
 
-The [Mac and Linux builds workflow](https://github.com/michaelhball/migs-doctolib/actions/workflows/build.yml) builds the macOS menu bar app for Apple Silicon and Intel and the Linux CLI for ARM64 and x86-64 on native runners. All four jobs verify the pinned Python runtime digest, run the checker tests with that runtime and exercise the packaged application. The Linux jobs extract the finished archive and run offline setup and status. Tag builds check the package version against the tag. Branches, pull requests and 0.0.x tags build and test without uploading packages. Public release tags start at v0.1.0.
+The [Mac and Linux builds workflow](https://github.com/michaelhball/bunny-doctor/actions/workflows/build.yml) builds the macOS menu bar app for Apple Silicon and Intel and the Linux CLI for ARM64 and x86-64 on native runners. All four jobs verify the pinned Python runtime digest, run the checker tests with that runtime and exercise the packaged application. The Linux jobs extract the finished archive and run offline setup and status. Tag builds check the package version against the tag. Branches, pull requests and 0.0.x tags build and test without uploading packages. Public release tags start at v0.1.0.
 
 ## Build locally
 
@@ -10,7 +10,7 @@ On a GNU/Linux x86-64 or ARM64 machine, run `linux/build.sh` from the repository
 
 ## Prepare a public release
 
-1. Set `CFBundleShortVersionString` in `macos/Info.plist` to the new three-part version and increment `CFBundleVersion`. Commit and push the change to main. For the first public release, version 0.1.0, run `git tag -a v0.1.0 -m "Appointment Watch 0.1.0"` on that commit, then `git push origin v0.1.0`.
+1. Set `CFBundleShortVersionString` in `macos/Info.plist` to the new three-part version and increment `CFBundleVersion`. Commit and push the change to main. For the first public release, version 0.1.0, run `git tag -a v0.1.0 -m "bunny-doctor 0.1.0"` on that commit, then `git push origin v0.1.0`.
 2. In **Actions → Mac and Linux builds**, open the **tag push** run and copy the numeric ID from its URL once all four builds succeed.
 3. On the signing Mac, use an Apple Developer ID Application certificate with its private key. Store notarization credentials with `xcrun notarytool store-credentials`. Install GitHub CLI and authenticate as a release maintainer. Keep the certificate and notarization credentials in the macOS Keychain.
 4. Check out the tag in a clean checkout. Supply the identity and Keychain profile names, using your own values. Run these commands in a POSIX shell such as zsh.
