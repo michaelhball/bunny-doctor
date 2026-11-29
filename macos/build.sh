@@ -17,7 +17,10 @@ cp availability.py monitor.py macos/bridge.py "$resources/checker/"
 cp macos/AppIcon.icns "$resources/"
 cp LICENSE "$resources/MIT-LICENSE.txt"
 cp macos/Info.plist "$app/Contents/Info.plist"
-xcrun swiftc -parse-as-library -swift-version 5 -O -target "$arch-apple-macos13.0" -module-cache-path "$scratch/modules" macos/*.swift -o "$app/Contents/MacOS/AppointmentWatch"
+compiler=(xcrun swiftc -parse-as-library -swift-version 5 -O -target "$arch-apple-macos13.0" -module-cache-path "$scratch/modules")
+"${compiler[@]}" macos/Model.swift macos/tests/AlertPermissionTests.swift -o "$scratch/permission-tests"
+"$scratch/permission-tests"
+"${compiler[@]}" macos/*.swift -o "$app/Contents/MacOS/AppointmentWatch"
 if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
   bundle_version=$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")
   [[ "$GITHUB_REF_NAME" == "v$bundle_version" ]] || { echo "Tag must match v$bundle_version" >&2; exit 1; }
