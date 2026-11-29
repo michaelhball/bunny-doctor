@@ -13,7 +13,23 @@ Get a local alert when an appointment opens with a doctor you choose on Doctolib
 
 The menu bar shows a green check when every active config’s latest search succeeded, red when any failed, and a neutral calendar when all configs are paused or a first result is pending. A failed check makes no sound and sends no email. Settings shows which doctor was affected. After two consecutive failures, it offers a GitHub issue draft for errors other than connectivity. The draft includes the error category and count. You review and submit it yourself. A successful check clears the failure count.
 
-## Command-line setup
+## Linux CLI download
+
+Starting with the first public release (v0.1.0), [Releases](https://github.com/michaelhball/migs-doctolib/releases) includes a standalone CLI for GNU/Linux. Run `uname -m` to choose **x86_64** (Intel/AMD) or **aarch64** (ARM64). The archive includes Python. Keep the extracted directory together. The packaged builds target glibc-based distributions and are tested on Ubuntu 24.04 with system CA certificates and timezone data installed.
+
+For example, on x86-64 with version 0.1.0:
+
+```sh
+tar -xzf Appointment-Watch-v0.1.0-linux-x86_64.tar.gz
+cd appointment-watch
+./appointment-watch init
+./appointment-watch check
+./appointment-watch watch
+```
+
+Use `./appointment-watch` in place of `python3 monitor.py` in the instructions below. The same configs, email setup and alert history work with either entry point. To upgrade, stop the running checker, extract the new version into a fresh directory, and start that copy. Your settings stay under your home directory.
+
+## Command-line setup from source
 
 You need Python 3.11 or newer on macOS or Linux. The monitor uses the Python standard library. From this repository, run:
 

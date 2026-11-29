@@ -42,7 +42,6 @@ https://www.doctolib.de/test/booking/availabilities?placeId=practice-1&motiveIds
 
 
 
-
 n
 INPUT
     "$cli" status

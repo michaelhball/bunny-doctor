@@ -1,4 +1,4 @@
-"""Prepare a signed and notarized draft release from a successful tagged Mac CI run."""
+"""Prepare a Mac and Linux draft release from the successful tagged build."""
 import argparse
 import json
 import os
@@ -12,7 +12,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "michaelhball/migs-doctolib"
-ARCHITECTURES = {"ARM64": "arm64", "X64": "x86_64"}
+MAC_ARCHITECTURES = {"ARM64": "arm64", "X64": "x86_64"}
 # Thin and universal Mach-O files in either byte order.
 MACH_O = {bytes.fromhex(word) for word in (
     "cffaedfe", "feedfacf", "cefaedfe", "feedface",
@@ -30,14 +30,14 @@ def read(*args):
 def verify_run(tag, run_id):
     info = json.loads(read("gh", "run", "view", run_id, "-R", REPO, "--json",
                            "headSha,headBranch,event,status,conclusion,workflowDatabaseId"))
-    workflow_id = read("gh", "api", f"repos/{REPO}/actions/workflows/mac.yml", "--jq", ".id")
+    workflow_id = read("gh", "api", f"repos/{REPO}/actions/workflows/build.yml", "--jq", ".id")
     commit = read("git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}")
     remote = read("gh", "api", f"repos/{REPO}/commits/{tag}", "--jq", ".sha")
     if (remote != commit or str(info["workflowDatabaseId"]) != workflow_id or info["status"] != "completed"
             or info["conclusion"] != "success" or info["event"] != "push"
             or info["headBranch"] != tag or info["headSha"] != commit
             or commit != read("git", "rev-parse", "HEAD")):
-        sys.exit("Use the successful Mac app push run for the tag checked out locally.")
+        sys.exit("Use the successful Mac and Linux build run for the tag checked out locally.")
 
 
 def sign_and_notarize(archive, arch, tag, identity, profile, work, output):
@@ -84,7 +84,7 @@ def sign_and_notarize(archive, arch, tag, identity, profile, work, output):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag", help="Version tag, e.g. v0.1.0")
-    parser.add_argument("run_id", help="GitHub Actions run ID of the tagged Mac app build")
+    parser.add_argument("run_id", help="GitHub Actions run ID of the tagged Mac and Linux build")
     args = parser.parse_args()
     if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.tag) or not args.run_id.isdecimal():
         parser.error("Expected a vMAJOR.MINOR.PATCH tag and numeric run ID.")
@@ -101,12 +101,21 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
-        for artifact, arch in ARCHITECTURES.items():
+        files = []
+        for artifact, arch in (("ARM64", "aarch64"), ("X64", "x86_64")):
+            dest = work / f"Linux-{artifact}"
+            run("gh", "run", "download", args.run_id, "-R", REPO,
+                "--name", f"Appointment-Watch-Linux-{artifact}", "--dir", dest)
+            name = f"Appointment-Watch-{args.tag}-linux-{arch}.tar.gz"
+            shutil.copyfile(dest / name, output / name)
+            files.append(output / name)
+        for artifact, arch in MAC_ARCHITECTURES.items():
             dest = work / artifact
             run("gh", "run", "download", args.run_id, "-R", REPO,
                 "--name", f"Appointment-Watch-{artifact}", "--dir", dest)
-            sign_and_notarize(dest / f"Appointment-Watch-{arch}.zip", arch, args.tag, identity, profile, work, output)
-        names = [f"Appointment-Watch-{args.tag}-{arch}.zip" for arch in ARCHITECTURES.values()]
+            files.append(sign_and_notarize(dest / f"Appointment-Watch-{arch}.zip", arch, args.tag,
+                                           identity, profile, work, output))
+        names = [path.name for path in files]
         sums = subprocess.check_output(["shasum", "-a", "256", *names], cwd=output)
         checksum_file = output / "SHA256SUMS.txt"
         checksum_file.write_bytes(sums)
