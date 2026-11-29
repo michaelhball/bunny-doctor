@@ -1,6 +1,11 @@
 import SwiftUI
 import ServiceManagement
 
+extension Color {
+    // The accent used on mhsb.me (#686DE0).
+    static let websitePurple = Color(.sRGB, red: 104.0 / 255, green: 109.0 / 255, blue: 224.0 / 255)
+}
+
 struct SettingsView: View {
     @ObservedObject var store: Store
     @State private var pending: Profile?
@@ -9,7 +14,7 @@ struct SettingsView: View {
         HStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 12) {
                 Label("Appointment Watch", systemImage: "calendar.badge.clock")
-                    .font(.headline).foregroundStyle(.teal).padding(.top, 10)
+                    .font(.headline).foregroundStyle(.websitePurple).padding(.top, 10)
                 HStack { Text("Configs").font(.title2.bold()); Spacer()
                     Button { pending = Profile(); store.selection = nil } label: { Image(systemName: "plus") }
                         .help("New config")
@@ -22,14 +27,14 @@ struct SettingsView: View {
                             } label: {
                                 HStack {
                                     Image(systemName: p.enabled ? "bell.fill" : "bell.slash")
-                                        .foregroundStyle(!p.enabled ? Color.secondary : p.ok == false ? Color.red : p.ok == true ? Color.green : Color.teal)
+                                        .foregroundStyle(!p.enabled ? Color.secondary : p.ok == false ? Color.red : p.ok == true ? Color.green : Color.websitePurple)
                                     VStack(alignment: .leading) {
                                         Text(p.name).lineLimit(2).fontWeight(.medium)
                                         Text(p.enabled && p.ok == false ? "Last check failed" : p.enabled ? "Every \(p.interval) min" : "Paused")
                                             .font(.caption).foregroundStyle(.secondary)
                                     }; Spacer()
                                 }.padding(9).contentShape(Rectangle())
-                            }.buttonStyle(.plain).background(store.selection == p.id ? Color.teal.opacity(0.13) : .clear,
+                            }.buttonStyle(.plain).background(store.selection == p.id ? Color.websitePurple.opacity(0.13) : .clear,
                                                             in: RoundedRectangle(cornerRadius: 8))
                         }
                     }
@@ -49,14 +54,14 @@ struct SettingsView: View {
                     .id(p.id)
             } else {
                 VStack(spacing: 18) {
-                    Image(systemName: "calendar.badge.clock").font(.system(size: 52)).foregroundStyle(.teal)
+                    Image(systemName: "calendar.badge.clock").font(.system(size: 52)).foregroundStyle(.websitePurple)
                     Text("Your appointment configs").font(.largeTitle.bold())
                     Text("Save a doctor’s calendar and get an alert when an earlier appointment opens.")
                         .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 330)
                     Button("Create a config") { pending = Profile() }.buttonStyle(.borderedProminent)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        }.frame(minWidth: 800, minHeight: 565).tint(.teal)
+        }.frame(minWidth: 800, minHeight: 565).tint(.websitePurple)
         .alert("Appointment Watch", isPresented: Binding(get:{store.problem != nil}, set:{ if !$0 { store.problem = nil }})) {
             Button("OK") { store.problem = nil }
         } message: { Text(store.problem ?? "") }

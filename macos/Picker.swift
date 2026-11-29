@@ -66,6 +66,7 @@ struct PickerSheet: View {
             Text(message).foregroundStyle(.secondary)
             WebCanvas(browser: browser)
         }.padding().frame(minWidth: 760, minHeight: 560)
+         .tint(.websitePurple)
          .onAppear { browser.load(initial) }
     }
 }
