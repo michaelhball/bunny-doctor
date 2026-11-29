@@ -1,0 +1,8 @@
+__pycache__/
+.venv/
+*.log
+.env
+.env.*
+*.local.json
+config.json
+.migs-doctolib*/
