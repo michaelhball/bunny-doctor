@@ -2,6 +2,8 @@ import io
 import json
 import os
 import plistlib
+import subprocess
+import sys
 import tempfile
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
@@ -77,16 +79,18 @@ class MonitorTests(unittest.TestCase):
         self.assertEqual([s.hour for s in slots], [5])
 
     def test_system_timezone_dst_cutoff(self):
-        import time
+        # Start with the desired system timezone even on runtimes without time.tzset.
+        if os.environ.get("TZ") != "Europe/Berlin":
+            child = subprocess.run([sys.executable, "-B", "-m", "unittest", self.id()],
+                                   cwd=Path(__file__).resolve().parent,
+                                   env={**os.environ, "TZ": "Europe/Berlin"}, capture_output=True, text=True)
+            self.assertEqual(child.returncode, 0, child.stderr)
+            return
         self.c.update(timezone="local", min_notice_days=1, window_days=1)
         data = {"availabilities":[{"date":"2027-03-28","slots":[
             "2027-03-28T10:00:00+02:00","2027-03-28T10:30:00+02:00"]}]}
-        try:
-            with patch.dict(os.environ, TZ="Europe/Berlin"), patch.object(api, "fetch_window", return_value=data):
-                time.tzset()
-                slots = api.matching_slots(self.c, datetime.fromisoformat("2027-03-27T10:00:00+01:00"))
-        finally:
-            time.tzset()
+        with patch.object(api, "fetch_window", return_value=data):
+            slots = api.matching_slots(self.c, datetime.fromisoformat("2027-03-27T10:00:00+01:00"))
         self.assertEqual(len(slots), 1)
 
     def test_failed_delivery_retries_and_earlier_only(self):
