@@ -33,36 +33,35 @@ def calendar_filters(booking_url, availability_url=None):
     page = public_url(booking_url)
     if not page.path.endswith("/booking/availabilities"):
         raise ValueError("Copy the booking page where you can select a date.")
+    booking_query = parse_qs(page.query)
+    def values(*keys):
+        for key in keys:
+            if key in booking_query:
+                return ",".join(booking_query[key])
+        return ""
+
+    selected = {
+        "practice_ids": values("placeId", "pid").removeprefix("practice-"),
+        "agenda_ids": values("agenda_ids[]", "agendaIds[]", "agendaIds", "agenda_ids"),
+        "visit_motive_ids": values("motiveIds[]", "vmids[]", "visit_motive_ids"),
+        "insurance_sector": values("insuranceSector", "insurance_sector", "patient_insurance_sector"),
+        "new_patient": values("new_patient", "isNewPatient"),
+        "telehealth": values("telehealth"),
+    }
     if availability_url:
         source = public_url(availability_url)
         if source.path != "/availabilities.json":
             raise ValueError("Expected the public availabilities.json request.")
         query = parse_qs(source.query)
-        params = {key: ",".join(values) for key, values in query.items()
+        params = {key: ",".join(items) for key, items in query.items()
                   if key not in {"start_date", "limit"}}
-        extra = params.keys() - {"practice_ids", "agenda_ids", "visit_motive_ids",
-                                  "insurance_sector", "telehealth", "new_patient"}
-        if extra:
-            raise ValueError("Unsupported availability parameters: " + ", ".join(sorted(extra)))
+        if params.keys() - selected.keys():
+            raise ValueError("Unsupported fields in the calendar request URL.")
+        for key, value in params.items():
+            if selected[key] and set(value.split(",")) != set(selected[key].split(",")):
+                raise ValueError(f"The chosen calendar and request disagree on {key}. Select the calendar again.")
     else:
-        query = parse_qs(page.query)
-
-        def values(*keys):
-            for key in keys:
-                if key in query:
-                    return ",".join(query[key])
-            return ""
-
-        params = {
-            "practice_ids": values("placeId", "pid").removeprefix("practice-"),
-            "agenda_ids": values("agenda_ids[]", "agendaIds[]", "agendaIds", "agenda_ids"),
-            "visit_motive_ids": values("motiveIds[]", "vmids[]", "visit_motive_ids"),
-            "insurance_sector": values("insuranceSector", "insurance_sector", "patient_insurance_sector"),
-        }
-        for key, alias in [("new_patient", "isNewPatient"), ("telehealth", "telehealth")]:
-            if value := values(key, alias):
-                params[key] = value
-        params = {k: v for k, v in params.items() if v}
+        params = {k: v for k, v in selected.items() if v}
     required = ["agenda_ids", "visit_motive_ids"]
     if not availability_url or "practice_ids" in params:
         required.append("practice_ids")
