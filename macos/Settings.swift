@@ -150,7 +150,7 @@ struct Editor: View {
                         Text("Waiting for notification permission. Choose Allow in the macOS prompt, or pause this search.")
                             .font(.callout)
                     } else if live != nil && live?.mail == false && store.alertPermission == .unavailable {
-                        Text("To start monitoring, allow notifications in System Settings or enable email below.")
+                        Text("Turn on Allow Notifications for Appointment Watch, or enable email below.")
                             .font(.callout)
                     }
                     if let last = live?.checked {
@@ -158,7 +158,9 @@ struct Editor: View {
                             .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     }
                 }; Spacer()
-                if let live {
+                if let live, !live.enabled && !live.mail && store.alertPermission == .unavailable {
+                    Button("Open Notification Settings…") { store.openNotificationSettings() }
+                } else if let live {
                     Button(live.enabled ? "Pause" : "Start monitoring") { store.toggle(live) }
                         .disabled(busy || !live.enabled && (draft.hasEdits(comparedTo: live) || !password.isEmpty))
                         .help(live.enabled ? "Pause this search." : "Save edited settings before starting a search.")

@@ -147,6 +147,7 @@ enum AlertPermission {
     @Published var profiles: [Profile] = []
     @Published var busy = Set<UUID>()
     @Published private(set) var alertPermission = AlertPermission.unknown
+    private var permissionRevision = 0
     private let requestPermission: () async -> Bool
     private let runCheck: (Profile) async throws -> Reply
     @Published var problem: String?
@@ -212,8 +213,35 @@ enum AlertPermission {
             if Date().timeIntervalSince(p.checked ?? .distantPast) >= Double(p.interval) * 60 { check(p) }
         }
     }
+    func refreshNotificationPermission(readStatus: () async -> UNAuthorizationStatus = {
+        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    }) async {
+        guard alertPermission != .requesting else { return }
+        permissionRevision += 1
+        let revision = permissionRevision
+        let status = await readStatus()
+        guard revision == permissionRevision else { return }
+        switch status {
+        case .authorized, .provisional: alertPermission = .allowed
+        case .denied:
+            alertPermission = .unavailable
+            pauseWithoutAlertChannel()
+        default: alertPermission = .unknown
+        }
+    }
+
+    func openNotificationSettings() {
+        let pane = URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension")!
+        if let id = Bundle.main.bundleIdentifier,
+           NSWorkspace.shared.open(pane.appending(queryItems: [URLQueryItem(name: "id", value: id)])) { return }
+        if !NSWorkspace.shared.open(pane) {
+            problem = "Open System Settings → Notifications → Appointment Watch and turn on Allow Notifications."
+        }
+    }
+
     private func prepareAlerts() {
         if alertPermission != .requesting {
+            permissionRevision += 1
             alertPermission = .requesting
             Task {
                 let allowed = await requestPermission()

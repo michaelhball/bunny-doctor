@@ -33,6 +33,9 @@ import Foundation
         mail.mail = true
         try store.put(desktop)
         try store.put(mail)
+        await store.refreshNotificationPermission { .notDetermined }
+        try require(store.alertPermission == .unknown && requests == 0,
+                    "Reading undecided permission must leave the first prompt available.")
         store.toggle(desktop)
         let firstCampaign = store.profiles[0].campaign
         store.tick()
@@ -40,6 +43,8 @@ import Foundation
         try require(store.alertPermission == .requesting && store.busy.isEmpty && checks.isEmpty,
                     "The pending prompt must leave Pause available and hold desktop-only checks.")
 
+        await store.refreshNotificationPermission { .denied }
+        try require(store.alertPermission == .requesting, "Activation interrupted the pending permission prompt.")
         store.toggle(store.profiles[0])
         store.toggle(mail)
         try await waitFor { checks.count == 1 && store.busy.isEmpty }
@@ -56,6 +61,12 @@ import Foundation
         prompt!.resume(returning: false)
         prompt = nil
         try await waitFor { store.alertPermission == .unavailable }
+        await store.refreshNotificationPermission { .authorized }
+        try require(store.alertPermission == .allowed && !store.profiles[0].enabled && requests == 2,
+                    "Returning from Settings must recognize a grant without prompting or starting a search.")
+        await store.refreshNotificationPermission { .denied }
+        try require(store.alertPermission == .unavailable && store.profiles[1].enabled,
+                    "Returning from Settings must recognize denial and preserve email monitoring.")
         let restored = Store(directory: directory)
         try require(!restored.profiles[0].enabled && restored.profiles[1].enabled && checks.count == 1,
                     "Denial must pause only searches without email, including on disk.")

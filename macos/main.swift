@@ -45,6 +45,10 @@ import UserNotifications
         store.begin()
         if store.profiles.isEmpty || store.problem != nil { settings() }
     }
+    func applicationDidBecomeActive(_ notification: Notification) {
+        Task { await store.refreshNotificationPermission() }
+    }
+
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         settings()
         return true
