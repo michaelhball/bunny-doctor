@@ -1,0 +1,117 @@
+"""Prepare a signed and notarized draft release from a successful tagged Mac CI run."""
+import argparse
+import json
+import os
+from pathlib import Path
+import plistlib
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+REPO = "michaelhball/migs-doctolib"
+ARCHITECTURES = {"ARM64": "arm64", "X64": "x86_64"}
+# Thin and universal Mach-O files in either byte order.
+MACH_O = {bytes.fromhex(word) for word in (
+    "cffaedfe", "feedfacf", "cefaedfe", "feedface",
+    "cafebabe", "bebafeca", "cafebabf", "bfbafeca")}
+
+
+def run(*args, **kwargs):
+    return subprocess.run(args, cwd=ROOT, check=True, **kwargs)
+
+
+def read(*args):
+    return run(*args, capture_output=True, text=True).stdout.strip()
+
+
+def verify_run(tag, run_id):
+    info = json.loads(read("gh", "run", "view", run_id, "-R", REPO, "--json",
+                           "headSha,headBranch,event,status,conclusion,workflowDatabaseId"))
+    workflow_id = read("gh", "api", f"repos/{REPO}/actions/workflows/mac.yml", "--jq", ".id")
+    commit = read("git", "rev-parse", "--verify", f"refs/tags/{tag}^{{commit}}")
+    remote = read("gh", "api", f"repos/{REPO}/commits/{tag}", "--jq", ".sha")
+    if (remote != commit or str(info["workflowDatabaseId"]) != workflow_id or info["status"] != "completed"
+            or info["conclusion"] != "success" or info["event"] != "push"
+            or info["headBranch"] != tag or info["headSha"] != commit
+            or commit != read("git", "rev-parse", "HEAD")):
+        sys.exit("Use the successful Mac app push run for the tag checked out locally.")
+
+
+def sign_and_notarize(archive, arch, tag, identity, profile, work, output):
+    folder = work / arch
+    folder.mkdir()
+    run("ditto", "-x", "-k", archive, folder)
+    app = folder / "Appointment Watch.app"
+    with (app / "Contents/Info.plist").open("rb") as stream:
+        meta = plistlib.load(stream)
+    if ("v" + meta["CFBundleShortVersionString"] != tag or
+            meta["CFBundleIdentifier"] != "io.github.michaelhball.migs-doctolib"):
+        sys.exit(f"Unexpected bundle identity/version in {archive.name}.")
+    run("lipo", "-verify_arch", arch, app / "Contents/MacOS/AppointmentWatch")
+    run("codesign", "--verify", "--strict", "--deep", app)
+    sign = ("codesign", "--force", "--options", "runtime", "--timestamp", "--sign", identity)
+    # Python ships executable extension modules inside its resource tree.
+    # Sign each real Mach-O before sealing the containing bundle.
+    for path in sorted((app / "Contents/Resources/python").rglob("*")):
+        if path.is_symlink() or not path.is_file():
+            continue
+        with path.open("rb") as stream:
+            if stream.read(4) not in MACH_O:
+                continue
+        run(*sign, path)
+    run(*sign, app)
+    run("codesign", "--verify", "--strict", "--deep", app)
+    details = run("codesign", "--display", "--verbose=4", app, capture_output=True, text=True).stderr
+    if "Authority=Developer ID Application:" not in details:
+        sys.exit("A Developer ID Application signature is required.")
+    submission = folder / "submission.zip"
+    run("ditto", "-c", "-k", "--keepParent", app, submission)
+    result = json.loads(read("xcrun", "notarytool", "submit", submission,
+                             "--keychain-profile", profile, "--wait", "--output-format", "json"))
+    if result["status"] != "Accepted":
+        sys.exit(f"Apple notarization {result['status']} for {arch}. Submission ID {result['id']}.")
+    run("xcrun", "stapler", "staple", app)
+    run("xcrun", "stapler", "validate", app)
+    run("spctl", "--assess", "--type", "execute", app)
+    final = output / f"Appointment-Watch-{tag}-{arch}.zip"
+    run("ditto", "-c", "-k", "--keepParent", app, final)
+    return final
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tag", help="Version tag, e.g. v0.1.0")
+    parser.add_argument("run_id", help="GitHub Actions run ID of the tagged Mac app build")
+    args = parser.parse_args()
+    if not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", args.tag) or not args.run_id.isdecimal():
+        parser.error("Expected a vMAJOR.MINOR.PATCH tag and numeric run ID.")
+    identity = os.environ.get("DEVELOPER_ID_APPLICATION")
+    profile = os.environ.get("NOTARY_KEYCHAIN_PROFILE")
+    if not identity or not profile:
+        parser.error("Set DEVELOPER_ID_APPLICATION and NOTARY_KEYCHAIN_PROFILE on the signing Mac.")
+    if not all(shutil.which(x) for x in ("gh", "codesign", "xcrun", "spctl", "ditto", "lipo")):
+        parser.error("Run on a Mac with Xcode command line tools and GitHub CLI installed.")
+    verify_run(args.tag, args.run_id)
+    output = ROOT / "dist" / args.tag
+    output.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory() as temp:
+        work = Path(temp)
+        for artifact, arch in ARCHITECTURES.items():
+            dest = work / artifact
+            run("gh", "run", "download", args.run_id, "-R", REPO,
+                "--name", f"Appointment-Watch-{artifact}", "--dir", dest)
+            sign_and_notarize(dest / f"Appointment-Watch-{arch}.zip", arch, args.tag, identity, profile, work, output)
+        names = [f"Appointment-Watch-{args.tag}-{arch}.zip" for arch in ARCHITECTURES.values()]
+        sums = subprocess.check_output(["shasum", "-a", "256", *names], cwd=output)
+        checksum_file = output / "SHA256SUMS.txt"
+        checksum_file.write_bytes(sums)
+        run("gh", "release", "create", args.tag, "-R", REPO, "--verify-tag", "--draft",
+            "--title", f"Appointment Watch {args.tag}", "--generate-notes",
+            *(output / name for name in names), checksum_file)
+
+
+if __name__ == "__main__":
+    main()

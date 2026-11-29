@@ -2,9 +2,20 @@
 
 Get a local alert when an appointment opens with a doctor you choose on Doctolib Germany. By default the monitor looks 14 days ahead, includes same-day cancellations, and alerts again only when a strictly earlier time appears. You book the appointment yourself on Doctolib.
 
-## Set up your first search
+## Mac menu bar app
 
-You need Python 3.10 or newer on macOS or Linux. The monitor uses the Python standard library. From this repository, run:
+**Appointment Watch** runs on macOS 13 or later. For a published version, download the ZIP for your Mac from [Releases](https://github.com/michaelhball/migs-doctolib/releases), unzip it and drag the app to Applications. Choose **arm64** for an Apple chip and **x86_64** for Intel. Until the first notarized release is published, developers can build locally with `macos/build.sh`. [Build and release guide](macos/RELEASING.md)
+
+1. Open **Appointment Watch → Create a config → Choose calendar**. Select the doctor, insurance, visit reason and patient status that apply to you. On the page showing dates, click **Use this calendar**. You can also paste a booking calendar link.
+2. Give the config a name. Pick a rolling window or fixed dates, the earliest day you can attend and how frequently to check. The defaults are today through the next 14 days, checked every 15 minutes. Dates and alerts follow the Mac’s local timezone.
+3. Choose **Email me as well** if you want appointment emails. Enter the SMTP details and choose **Test email and save**. The password is stored in your login Keychain. Otherwise, **Save config** and allow macOS notifications when you start monitoring.
+4. Select **Start monitoring**. Add more doctors with **+**. Pause a config after booking and start it again whenever you need a fresh search. The app checks while open and the Mac is awake. Enable **Open at login** if you want it to resume automatically.
+
+The menu bar shows a green check when every active config’s latest search succeeded, red when any failed, and a neutral calendar when all configs are paused or a first result is pending. A failed check makes no sound and sends no email. Settings shows which doctor was affected. After two consecutive failures, it offers a GitHub issue draft for errors other than connectivity. The draft includes the error category and count. You review and submit it yourself. A successful check clears the failure count.
+
+## Command-line setup
+
+You need Python 3.11 or newer on macOS or Linux. The monitor uses the Python standard library. From this repository, run:
 
 ```sh
 python3 monitor.py init
@@ -59,21 +70,22 @@ Edit your profile JSON. This example shows the scheduling fields only:
 {
   "window_days": 14,
   "date_range": null,
-  "include_today": true,
+  "min_notice_days": 0,
   "excluded_dates": [],
   "before_date": null,
-  "timezone": "Europe/Berlin",
+  "timezone": "local",
   "interval_minutes": 15,
   "alert_mode": "earlier",
   "campaign": "first-search"
 }
 ```
 
+- **Minimum notice** — Set `min_notice_days` to 0 for today, 1 for tomorrow or 2 for the day after tomorrow, using local calendar days. Older configs with only `include_today` retain their behavior. The default timezone follows the computer. Existing explicit IANA timezone settings are also supported.
 - **Fixed dates** — Set `date_range` to an object such as `{"start": "2027-01-04", "end": "2027-01-15"}`. Both days are included. A fixed range takes precedence over `window_days`.
 - **Already have an appointment?** Set `before_date` to its date to exclude that day and everything after it. Use `excluded_dates` for days you cannot attend.
 - **Alert policy** — `earlier` remembers the earliest time already reported in the current search. `all_new` reports each newly seen future time once. Change `campaign` to a fresh name to start a new search with fresh alert history.
 - **Several doctors** — Use a separate config for each. Pass the same path to every command for that search, e.g. `python3 monitor.py --config ~/.config/migs-doctolib/second.json init` and `python3 mac_service.py --config ~/.config/migs-doctolib/second.json start`.
-- **Status** — `monitor.py status` shows the last check and last successful retrieval. A 403, rate limit or malformed response means availability is unknown. The checker reports failures and retries at the configured interval. Repeated error notifications are limited to one per six hours after successful delivery.
+- **Status** — `monitor.py status` shows the last check and last successful retrieval. A 403, rate limit or malformed response means availability is unknown. The checker reports failures and retries at the configured interval. The CLI defaults to silent health checks. Set `health_alerts` to `true` to receive a notice after two consecutive failures and a recovery notice when a later check succeeds.
 - **Local data** — Config, logs and alert history may reveal medical appointments. Keep configs outside the checkout. Each config has a private sibling directory named `.migs-doctolib-<config filename>` for state and logs. SMTP credentials are read from Keychain or the process environment.
 
 Run the offline test suite with `python3 -m unittest -v`.
