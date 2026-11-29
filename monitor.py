@@ -2,7 +2,7 @@
 """Configure, check or watch one appointment search locally."""
 import argparse
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import date, datetime
 from email.message import EmailMessage
 import fcntl
 import hashlib
@@ -15,9 +15,10 @@ import subprocess
 import sys
 import tempfile
 import time
+from urllib.parse import urlencode
 from zoneinfo import ZoneInfo
 
-from availability import calendar_filters, matching_slots
+from availability import ENDPOINT, calendar_filters, matching_slots
 
 DEFAULT_CONFIG = Path.home() / ".config/migs-doctolib/config.json"
 
@@ -42,11 +43,19 @@ def configure(path):
     if path.exists():
         raise ValueError(f"Config already exists at {path}. Edit it or use --config with another path.")
     name = input("Name for appointment alerts: ").strip() or "Doctolib"
+    print("In Doctolib, choose your doctor, location, insurance, patient status and visit reason.")
     booking = input("URL of the booking page showing dates: ").strip()
     request = input("Public availabilities.json request URL (Enter to infer from booking page): ").strip()
     filters = calendar_filters(booking, request)
+    start = input("First date YYYY-MM-DD (Enter for a rolling window): ").strip()
+    period = None
+    days = 14
+    if start:
+        period = {"start": start, "end": input("Last date YYYY-MM-DD (inclusive): ").strip()}
+    else:
+        days = int(input("How many days ahead? [14]: ").strip() or "14")
     config = dict(name=name, booking_url=booking, filters=filters, timezone="Europe/Berlin",
-                  window_days=14, include_today=True, excluded_dates=[], before_date=None,
+                  window_days=days, date_range=period, include_today=True, excluded_dates=[], before_date=None,
                   interval_minutes=15, alert_mode="earlier", campaign="first-search",
                   desktop=sys.platform == "darwin", email=None)
     validate(config)
@@ -68,7 +77,9 @@ def validate(c):
         raise ValueError("include_today and desktop must be JSON booleans.")
     if c["desktop"] and sys.platform != "darwin":
         raise ValueError("Desktop alerts require macOS. Set desktop to false for console or email alerts.")
-    from availability import ENDPOINT, urlencode
+    if period := c.get("date_range"):
+        if date.fromisoformat(period["start"]) > date.fromisoformat(period["end"]):
+            raise ValueError("date_range.start must be on or before date_range.end.")
     calendar_filters(c["booking_url"], ENDPOINT + "?" + urlencode(c["filters"]))
     ZoneInfo(c["timezone"])
     if email := c.get("email"):

@@ -1,7 +1,7 @@
 """Read public calendar availability on Doctolib Germany."""
 import json
 import re
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 from urllib.error import HTTPError
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.request import Request, urlopen
@@ -74,8 +74,12 @@ def fetch_window(params, start, days):
 def matching_slots(config, now=None):
     zone = ZoneInfo(config.get("timezone", "Europe/Berlin"))
     now = datetime.now(zone) if now is None else now.astimezone(zone)
-    cutoff = now + timedelta(days=config["window_days"])
     start = now.date() if config["include_today"] else now.date() + timedelta(days=1)
+    if period := config.get("date_range"):
+        start = max(start, date.fromisoformat(period["start"]))
+        cutoff = datetime.combine(date.fromisoformat(period["end"]), time.max, zone)
+    else:
+        cutoff = now + timedelta(days=config["window_days"])
     excluded = {date.fromisoformat(item) for item in config.get("excluded_dates", [])}
     if before := config.get("before_date"):
         cutoff = min(cutoff, datetime.combine(date.fromisoformat(before), datetime.min.time(), zone))
