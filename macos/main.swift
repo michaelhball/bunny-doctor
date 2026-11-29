@@ -27,7 +27,9 @@ import UserNotifications
         let menu = NSMenu()
         menu.delegate = self
         item.menu = menu
-        let icon = NSImage(systemSymbolName: "calendar", accessibilityDescription: "bunny doctor")
+        let icon = NSImage(named: "MenuBarIcon")
+        icon?.size = NSSize(width: 18, height: 18)
+        icon?.accessibilityDescription = "bunny doctor"
         icon?.isTemplate = true
         item.button?.image = icon
         item.button?.toolTip = "bunny doctor"
@@ -47,7 +49,7 @@ import UserNotifications
             let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 850, height: 635),
                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
                              backing: .buffered, defer: false)
-            w.title = "bunny doctor Settings"
+            w.title = "bunny doctor"
             w.contentView = NSHostingView(rootView: SettingsView(store: store))
             w.isReleasedWhenClosed = false
             w.setFrameAutosaveName("AppointmentWatchSettings")
@@ -160,6 +162,10 @@ if CommandLine.arguments.contains("--notify") {
     p.bookingURL = "https://www.doctolib.de/test/booking/availabilities?placeId=practice-1&motiveIds%5B%5D=2&agenda_ids%5B%5D=3"
     Task {
         do {
+            guard let menuIcon = NSImage(named: "MenuBarIcon"), menuIcon.isValid,
+                  let appIcon = NSImage(named: "AppIcon"), appIcon.isValid else {
+                throw AppFailure("The app icon or menu bar icon could not be loaded.")
+            }
             let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
             defer { try? FileManager.default.removeItem(at: directory) }
             let store = Store(directory: directory)

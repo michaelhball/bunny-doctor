@@ -14,7 +14,7 @@ arch="$(uname -m)"
 case "$arch" in arm64) target=aarch64 ;; x86_64) target=x86_64 ;; *) exit 1 ;; esac
 tools/bundle-runtime.sh "$target-apple-darwin" "$resources"
 cp availability.py monitor.py macos/bridge.py "$resources/checker/"
-cp macos/AppIcon.icns "$resources/"
+cp macos/AppIcon.icns macos/MenuBarIcon.pdf "$resources/"
 cp LICENSE "$resources/MIT-LICENSE.txt"
 cp macos/Info.plist "$app/Contents/Info.plist"
 compiler=(xcrun swiftc -parse-as-library -swift-version 5 -O -target "$arch-apple-macos13.0" -module-cache-path "$scratch/modules")
