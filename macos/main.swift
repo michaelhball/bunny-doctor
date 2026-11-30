@@ -55,7 +55,7 @@ import UserNotifications
                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
                              backing: .buffered, defer: false)
             w.title = "bunny doctor"
-            w.contentView = NSHostingView(rootView: SettingsView(store: store))
+            w.contentView = NSHostingView(rootView: SettingsView(store: store, updater: updater.updater))
             w.isReleasedWhenClosed = false
             w.setFrameAutosaveName("AppointmentWatchSettings")
             w.center()
@@ -66,11 +66,6 @@ import UserNotifications
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let info = Bundle.main.infoDictionary ?? [:]
-        let version = info["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info["CFBundleVersion"] as? String ?? "?"
-        let title = NSMenuItem(title: "bunny doctor \(version) (\(build))", action: nil, keyEquivalent: "")
-        menu.addItem(title)
         for p in store.profiles {
             let status: (label: String, symbol: String, color: NSColor?)
             if !p.enabled {
@@ -113,24 +108,23 @@ import UserNotifications
             open.target = self; open.representedObject = p.id.uuidString
             menu.addItem(row); menu.setSubmenu(sub, for:row)
         }
-        menu.addItem(.separator())
+        if !store.profiles.isEmpty { menu.addItem(.separator()) }
         menu.addItem(withTitle:"Settings…", action:#selector(settings), keyEquivalent:",").target = self
         let canCheck = !checkingUpdates && updater.updater.canCheckForUpdates
         let updateTitle = pendingUpdate.map { "Update to \($0)…" } ?? "Check for Updates…"
-        menu.addItem(withTitle: updateTitle, action: canCheck ? #selector(checkForUpdates) : nil, keyEquivalent: "").target = self
-        let automatic = menu.addItem(withTitle: "Automatic Updates", action: #selector(toggleAutomaticUpdates), keyEquivalent: "")
-        automatic.target = self
-        automatic.state = automaticUpdates ? .on : .off
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info["CFBundleVersion"] as? String ?? "?"
+        let installed = "\(version) (\(build))"
+        let check = menu.addItem(withTitle: updateTitle, action: canCheck ? #selector(checkForUpdates) : nil, keyEquivalent: "")
+        check.target = self
+        if #available(macOS 14.0, *) {
+            check.badge = NSMenuItemBadge(string: installed)
+        } else {
+            check.title = "\(updateTitle)  ·  \(installed)"
+        }
+        check.setAccessibilityLabel("\(updateTitle) Installed version \(version), build \(build)")
         menu.addItem(withTitle:"Quit bunny doctor", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
-    }
-    private var automaticUpdates: Bool {
-        updater.updater.automaticallyChecksForUpdates && updater.updater.automaticallyDownloadsUpdates
-    }
-    @objc func toggleAutomaticUpdates() {
-        let enabled = !automaticUpdates
-        // Sparkle accepts automatic downloads only when checks are enabled.
-        updater.updater.automaticallyChecksForUpdates = enabled
-        updater.updater.automaticallyDownloadsUpdates = enabled
     }
     var supportsGentleScheduledUpdateReminders: Bool { true }
     func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem,

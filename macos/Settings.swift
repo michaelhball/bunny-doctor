@@ -1,5 +1,6 @@
 import SwiftUI
 import ServiceManagement
+import Sparkle
 
 extension Color {
     // The accent used on mhsb.me (#686DE0).
@@ -8,6 +9,8 @@ extension Color {
 
 struct SettingsView: View {
     @ObservedObject var store: Store
+    let updater: SPUUpdater
+    @State private var automaticUpdates = true
     @State private var pending: Profile?
     @State private var login = SMAppService.mainApp.status == .enabled
     private func newConfig() {
@@ -43,14 +46,25 @@ struct SettingsView: View {
                     }
                 }.listStyle(.sidebar)
                 Divider()
-                Toggle("Open at login", isOn: Binding(get: { login }, set: { enabled in
-                    do {
-                        if enabled { try SMAppService.mainApp.register() }
-                        else { try SMAppService.mainApp.unregister() }
-                        login = SMAppService.mainApp.status == .enabled
-                        if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
-                    } catch { store.problem = error.localizedDescription }
-                })).toggleStyle(.switch).controlSize(.small).padding(12)
+                VStack(alignment: .leading, spacing: 8) {
+                    Toggle("Open at login", isOn: Binding(get: { login }, set: { enabled in
+                        do {
+                            if enabled { try SMAppService.mainApp.register() }
+                            else { try SMAppService.mainApp.unregister() }
+                            login = SMAppService.mainApp.status == .enabled
+                            if SMAppService.mainApp.status == .requiresApproval { SMAppService.openSystemSettingsLoginItems() }
+                        } catch { store.problem = error.localizedDescription }
+                    }))
+                    Toggle("Automatic Updates", isOn: Binding(get: { automaticUpdates }, set: { enabled in
+                        // Sparkle accepts automatic downloads only when checks are enabled.
+                        updater.automaticallyChecksForUpdates = enabled
+                        updater.automaticallyDownloadsUpdates = enabled
+                    }))
+                    .onReceive(updater.publisher(for: \.automaticallyChecksForUpdates)
+                        .combineLatest(updater.publisher(for: \.automaticallyDownloadsUpdates))) { checks, downloads in
+                        automaticUpdates = checks && downloads
+                    }
+                }.toggleStyle(.switch).controlSize(.small).padding(12)
             }.frame(minWidth: 165, idealWidth: 195, maxWidth: 260).background(.regularMaterial)
             if let p = (pending?.id == store.selection ? pending : nil) ?? store.profiles.first(where: { $0.id == store.selection }) {
                 Editor(store: store, draft: p, saved: { pending = nil; store.selection = $0 })
