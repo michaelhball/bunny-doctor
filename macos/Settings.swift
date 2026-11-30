@@ -228,18 +228,29 @@ struct Editor: View {
                 }
                 Section("Booking calendar") {
                     if let live, !live.bookingURL.isEmpty {
+                        let summary = live.calendarSummary
+                        LabeledContent {
+                            if !editingCalendar {
+                                Button("Change calendar…") { editingCalendar = true }
+                            }
+                        } label: {
+                            Label {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(summary.provider)
+                                    if !summary.details.isEmpty {
+                                        Text(summary.details).font(.caption).foregroundStyle(.secondary)
+                                    }
+                                }
+                            } icon: { Image(systemName: "calendar") }
+                        }
                         if editingCalendar {
+                            Text("Your saved calendar is shown above. Save config applies your changes.")
+                                .font(.callout).foregroundStyle(.secondary)
                             calendarFields
                             Button("Cancel calendar changes") {
                                 draft.bookingURL = live.bookingURL
                                 draft.availabilityURL = live.availabilityURL
                                 editingCalendar = false
-                            }
-                        } else {
-                            LabeledContent {
-                                Button("Change calendar…") { editingCalendar = true }
-                            } label: {
-                                Label("Calendar saved", systemImage: "calendar")
                             }
                         }
                     } else {

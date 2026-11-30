@@ -29,6 +29,37 @@ struct Profile: Codable, Identifiable, Equatable {
 
     var nonConnectionFailures: Int?
 
+    var calendarSummary: (provider: String, details: String) {
+        let booking = URLComponents(string: bookingURL)
+        let path = booking?.percentEncodedPath.split(separator: "/") ?? []
+        let profile = path.suffix(2) == ["booking", "availabilities"] ? Array(path.dropLast(2)) : []
+        func display(_ slug: Substring) -> String {
+            (slug.removingPercentEncoding ?? String(slug)).replacingOccurrences(of: "-", with: " ").capitalized
+        }
+        let provider = profile.last.map(display) ?? "Doctolib calendar"
+        let filters = (booking?.queryItems ?? []) + (URLComponents(string: availabilityURL)?.queryItems ?? [])
+        func selection(_ keys: String...) -> String? {
+            filters.first { keys.contains($0.name) && $0.value?.isEmpty == false }?.value
+        }
+        var details: [String] = []
+        if profile.count >= 3 { details.append(display(profile[profile.count - 2])) }
+        if profile.isEmpty, let id = selection("placeId", "pid", "practice_ids") {
+            details.append("Practice " + id.replacingOccurrences(of: "practice-", with: ""))
+        }
+        switch selection("insuranceSector", "insurance_sector", "patient_insurance_sector") {
+        case "private": details.append("Private insurance")
+        case "public", "statutory": details.append("Statutory insurance")
+        default: break
+        }
+        switch selection("isNewPatient", "new_patient") {
+        case "true": details.append("New patient")
+        case "false": details.append("Returning patient")
+        default: break
+        }
+        if selection("telehealth") == "true" { details.append("Video visit") }
+        return (provider, details.joined(separator: " · "))
+    }
+
     private var reportableStreak: Int {
         guard ok == false, kind != "connection" else { return 0 }
         // Older configs only recorded the category of their most recent failure.
