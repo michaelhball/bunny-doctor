@@ -128,8 +128,9 @@ import UserNotifications
     }
     @objc func toggleAutomaticUpdates() {
         let enabled = !automaticUpdates
-        updater.updater.automaticallyDownloadsUpdates = enabled
+        // Sparkle accepts automatic downloads only when checks are enabled.
         updater.updater.automaticallyChecksForUpdates = enabled
+        updater.updater.automaticallyDownloadsUpdates = enabled
     }
     var supportsGentleScheduledUpdateReminders: Bool { true }
     func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem,
