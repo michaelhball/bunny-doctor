@@ -10,6 +10,8 @@ extension Color {
 struct SettingsView: View {
     @ObservedObject var store: Store
     let updater: SPUUpdater
+    let checkForUpdates: () -> Void
+    @State private var canCheckForUpdates = false
     @State private var automaticUpdates = true
     @State private var pending: Profile?
     @State private var login = SMAppService.mainApp.status == .enabled
@@ -64,6 +66,9 @@ struct SettingsView: View {
                         .combineLatest(updater.publisher(for: \.automaticallyDownloadsUpdates))) { checks, downloads in
                         automaticUpdates = checks && downloads
                     }
+                    Button("Check for Updates…", action: checkForUpdates)
+                        .disabled(!canCheckForUpdates)
+                        .onReceive(updater.publisher(for: \.canCheckForUpdates)) { canCheckForUpdates = $0 }
                 }.toggleStyle(.switch).controlSize(.small).padding(12)
             }.frame(minWidth: 165, idealWidth: 195, maxWidth: 260).background(.regularMaterial)
             if let p = (pending?.id == store.selection ? pending : nil) ?? store.profiles.first(where: { $0.id == store.selection }) {

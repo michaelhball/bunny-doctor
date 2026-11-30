@@ -1,14 +1,22 @@
 import AppKit
+import Combine
 import Sparkle
 import SwiftUI
 import UserNotifications
 
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, @preconcurrency SPUStandardUserDriverDelegate, UNUserNotificationCenterDelegate {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, @preconcurrency SPUStandardUserDriverDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate {
     let store = Store()
     private var item: NSStatusItem!
     private var window: NSWindow?
-    private lazy var updater = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: self)
-    private var pendingUpdate: String?
+    private lazy var updater = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: self, userDriverDelegate: self)
+    private enum VersionStatus {
+        case unchecked, current, preview, unavailable, noCompatibleUpdate, skipped
+        case update(String)
+    }
+    private var versionStatus = VersionStatus.unchecked { didSet { refreshVersionRow() } }
+    private var versionRow: NSMenuItem?
+    private var availabilityObservation: AnyCancellable?
+    private var releaseLookup: Task<Void, Never>?
     private var checkingUpdates = false
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
@@ -38,6 +46,12 @@ import UserNotifications
         item.button?.image = icon
         item.button?.toolTip = "bunny doctor"
         updater.startUpdater()
+        let engine = updater.updater
+        availabilityObservation = engine.publisher(for: \.canCheckForUpdates)
+            .combineLatest(engine.publisher(for: \.sessionInProgress), engine.publisher(for: \.automaticallyChecksForUpdates))
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.refreshVersionRow() }
+        if engine.automaticallyChecksForUpdates { engine.checkForUpdatesInBackground() }
         store.begin()
         if store.profiles.isEmpty || store.problem != nil { settings() }
     }
@@ -55,7 +69,7 @@ import UserNotifications
                              styleMask: [.titled, .closable, .miniaturizable, .resizable],
                              backing: .buffered, defer: false)
             w.title = "bunny doctor"
-            w.contentView = NSHostingView(rootView: SettingsView(store: store, updater: updater.updater))
+            w.contentView = NSHostingView(rootView: SettingsView(store: store, updater: updater.updater, checkForUpdates: checkForUpdates))
             w.isReleasedWhenClosed = false
             w.setFrameAutosaveName("AppointmentWatchSettings")
             w.center()
@@ -110,50 +124,108 @@ import UserNotifications
         }
         if !store.profiles.isEmpty { menu.addItem(.separator()) }
         menu.addItem(withTitle:"Settings…", action:#selector(settings), keyEquivalent:",").target = self
-        let canCheck = !checkingUpdates && updater.updater.canCheckForUpdates
-        let updateTitle = pendingUpdate.map { "Update to \($0)…" } ?? "Check for Updates…"
-        let info = Bundle.main.infoDictionary ?? [:]
-        let version = info["CFBundleShortVersionString"] as? String ?? "?"
-        let build = info["CFBundleVersion"] as? String ?? "?"
-        let installed = "\(version) (\(build))"
-        let check = menu.addItem(withTitle: updateTitle, action: canCheck ? #selector(checkForUpdates) : nil, keyEquivalent: "")
-        check.target = self
-        if #available(macOS 14.0, *) {
-            check.badge = NSMenuItemBadge(string: installed)
-        } else {
-            check.title = "\(updateTitle)  ·  \(installed)"
-        }
-        check.setAccessibilityLabel("\(updateTitle) Installed version \(version), build \(build)")
+        let row = NSMenuItem()
+        versionRow = row
+        menu.addItem(row)
+        refreshVersionRow()
         menu.addItem(withTitle:"Quit bunny doctor", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
+    }
+    private func refreshVersionRow() {
+        guard let row = versionRow else { return }
+        let engine = updater.updater
+        var action: Selector?
+        let title: String
+        switch versionStatus {
+        case .unchecked:
+            title = engine.sessionInProgress ? "Checking version…" :
+                (engine.automaticallyChecksForUpdates ? "Version not checked" : "Automatic updates off")
+        case .current: title = "Up to date"
+        case .preview: title = "No public release yet"
+        case .unavailable: title = "Couldn’t check version"
+        case .noCompatibleUpdate: title = "No compatible update"
+        case .skipped: title = "Update skipped"
+        case .update(let version):
+            title = "Update to \(version)…"
+            if engine.canCheckForUpdates { action = #selector(installAvailableUpdate) }
+        }
+        let info = Bundle.main.infoDictionary ?? [:]
+        let installed = "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))"
+        row.title = title
+        row.action = action
+        row.target = self
+        row.isEnabled = action != nil
+        if #available(macOS 14.0, *) {
+            row.badge = NSMenuItemBadge(string: installed)
+        } else {
+            row.title += "  ·  \(installed)"
+        }
+        row.setAccessibilityLabel("\(title). Installed version \(installed)")
+    }
+    @objc private func installAvailableUpdate() {
+        if case .update = versionStatus, updater.updater.canCheckForUpdates { updater.checkForUpdates(nil) }
+    }
+    func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        releaseLookup?.cancel()
+        versionStatus = .update(item.displayVersionString)
+    }
+    func updaterDidNotFindUpdate(_ updater: SPUUpdater, error: Error) {
+        releaseLookup?.cancel()
+        let reason = (error as NSError).userInfo[SPUNoUpdateFoundReasonKey] as? NSNumber
+        switch reason.flatMap({ SPUNoUpdateFoundReason(rawValue: $0.int32Value) }) {
+        case .onLatestVersion, .onNewerThanLatestVersion: versionStatus = .current
+        case .systemIsTooOld, .systemIsTooNew, .hardwareDoesNotSupportARM64: versionStatus = .noCompatibleUpdate
+        default: versionStatus = .unavailable
+        }
+    }
+    func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate item: SUAppcastItem, state: SPUUserUpdateState) {
+        if choice == .skip { versionStatus = .skipped }
+    }
+    func updater(_ updater: SPUUpdater, didAbortWithError error: Error) {
+        let failure = error as NSError
+        if failure.domain == SUSparkleErrorDomain {
+            // The no-update delegate supplies a more precise reason. Deferring an
+            // installation also leaves the previously verified update available.
+            switch SUError(rawValue: Int32(clamping: failure.code)) {
+            case .noUpdateError, .installationCanceledError, .installationAuthorizeLaterError: return
+            default: break
+            }
+        }
+        versionStatus = .unavailable
+        releaseLookup?.cancel()
+        if isPreviewBuild && updater.automaticallyChecksForUpdates {
+            releaseLookup = Task {
+                if await noPublicRelease(), !Task.isCancelled { versionStatus = .preview }
+            }
+        }
     }
     var supportsGentleScheduledUpdateReminders: Bool { true }
     func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem,
                                                    state: SPUUserUpdateState) {
-        if !state.userInitiated { pendingUpdate = update.displayVersionString }
+        versionStatus = .update(update.displayVersionString)
     }
-    func standardUserDriverWillFinishUpdateSession() { pendingUpdate = nil }
-    @objc func checkForUpdates() {
+    private var isPreviewBuild: Bool {
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)?.hasPrefix("0.0.") == true
+    }
+    private func noPublicRelease() async -> Bool {
+        let url = URL(string: "https://api.github.com/repos/michaelhball/bunny-doctor/releases/latest")!
+        var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+        request.httpMethod = "HEAD"
+        let response = try? await URLSession.shared.data(for: request).1
+        return (response as? HTTPURLResponse)?.statusCode == 404
+    }
+    private func checkForUpdates() {
         guard !checkingUpdates, updater.updater.canCheckForUpdates else { return }
-        // Before the first publication GitHub has no latest release to serve a feed from.
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
-        guard version?.hasPrefix("0.0.") == true else {
-            updater.checkForUpdates(nil)
-            return
-        }
         checkingUpdates = true
         Task {
             defer { checkingUpdates = false }
-            let url = URL(string: "https://api.github.com/repos/michaelhball/bunny-doctor/releases/latest")!
-            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
-            request.httpMethod = "HEAD"
-            let response = try? await URLSession.shared.data(for: request).1
-            if (response as? HTTPURLResponse)?.statusCode == 404 {
+            if isPreviewBuild, await noPublicRelease() {
+                versionStatus = .preview
                 let alert = NSAlert()
                 alert.messageText = "No public release yet"
                 alert.informativeText = "Updates will appear here once the first release is published."
                 NSApp.activate(ignoringOtherApps: true)
                 alert.runModal()
-            } else {
+            } else if updater.updater.canCheckForUpdates {
                 updater.checkForUpdates(nil)
             }
         }
