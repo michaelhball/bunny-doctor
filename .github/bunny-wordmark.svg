@@ -1,0 +1,4 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 126 22" width="126" height="22">
+  <!-- Keep the wordmark in sync with $purple in mhsb's app/static/scss/_vars.scss. -->
+  <text textLength="121" lengthAdjust="spacingAndGlyphs" x="1" y="17" fill="#686DE0" font-family="Arial, Helvetica, sans-serif" font-size="19" font-weight="bold">bunny doctor</text>
+</svg>

@@ -22,6 +22,8 @@ cp monitor.py "$source_dir/__main__.py"
 cp availability.py "$source_dir/"
 python3 -m zipapp "$source_dir" -o "$bundle/checker.pyz"
 cp linux/bunny-doctor LICENSE README.md "$bundle/"
+mkdir -p "$bundle/.github"
+cp .github/bunny-stethoscope.svg .github/bunny-wordmark.svg "$bundle/.github/"
 ln -s bunny-doctor "$bundle/appointment-watch"
 echo "$version" > "$bundle/VERSION"
 "$bundle/python/bin/python3" -B -m unittest -q
