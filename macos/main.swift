@@ -1,11 +1,15 @@
 import AppKit
+import Sparkle
 import SwiftUI
 import UserNotifications
 
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, UNUserNotificationCenterDelegate {
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, @preconcurrency SPUStandardUserDriverDelegate, UNUserNotificationCenterDelegate {
     let store = Store()
     private var item: NSStatusItem!
     private var window: NSWindow?
+    private lazy var updater = SPUStandardUpdaterController(startingUpdater: false, updaterDelegate: nil, userDriverDelegate: self)
+    private var pendingUpdate: String?
+    private var checkingUpdates = false
     func applicationDidFinishLaunching(_ notification: Notification) {
         UNUserNotificationCenter.current().delegate = self
         let main = NSMenu()
@@ -33,6 +37,7 @@ import UserNotifications
         icon?.isTemplate = true
         item.button?.image = icon
         item.button?.toolTip = "bunny doctor"
+        updater.startUpdater()
         store.begin()
         if store.profiles.isEmpty || store.problem != nil { settings() }
     }
@@ -61,7 +66,10 @@ import UserNotifications
     }
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
-        let title = NSMenuItem(title: "bunny doctor", action:nil, keyEquivalent:"")
+        let info = Bundle.main.infoDictionary ?? [:]
+        let version = info["CFBundleShortVersionString"] as? String ?? "?"
+        let build = info["CFBundleVersion"] as? String ?? "?"
+        let title = NSMenuItem(title: "bunny doctor \(version) (\(build))", action: nil, keyEquivalent: "")
         menu.addItem(title)
         for p in store.profiles {
             let status: (label: String, symbol: String, color: NSColor?)
@@ -107,7 +115,53 @@ import UserNotifications
         }
         menu.addItem(.separator())
         menu.addItem(withTitle:"Settings…", action:#selector(settings), keyEquivalent:",").target = self
+        let canCheck = !checkingUpdates && updater.updater.canCheckForUpdates
+        let updateTitle = pendingUpdate.map { "Update to \($0)…" } ?? "Check for Updates…"
+        menu.addItem(withTitle: updateTitle, action: canCheck ? #selector(checkForUpdates) : nil, keyEquivalent: "").target = self
+        let automatic = menu.addItem(withTitle: "Automatic Updates", action: #selector(toggleAutomaticUpdates), keyEquivalent: "")
+        automatic.target = self
+        automatic.state = automaticUpdates ? .on : .off
         menu.addItem(withTitle:"Quit bunny doctor", action:#selector(NSApplication.terminate(_:)), keyEquivalent:"q")
+    }
+    private var automaticUpdates: Bool {
+        updater.updater.automaticallyChecksForUpdates && updater.updater.automaticallyDownloadsUpdates
+    }
+    @objc func toggleAutomaticUpdates() {
+        let enabled = !automaticUpdates
+        updater.updater.automaticallyDownloadsUpdates = enabled
+        updater.updater.automaticallyChecksForUpdates = enabled
+    }
+    var supportsGentleScheduledUpdateReminders: Bool { true }
+    func standardUserDriverWillHandleShowingUpdate(_ handleShowingUpdate: Bool, forUpdate update: SUAppcastItem,
+                                                   state: SPUUserUpdateState) {
+        if !state.userInitiated { pendingUpdate = update.displayVersionString }
+    }
+    func standardUserDriverWillFinishUpdateSession() { pendingUpdate = nil }
+    @objc func checkForUpdates() {
+        guard !checkingUpdates, updater.updater.canCheckForUpdates else { return }
+        // Before the first publication GitHub has no latest release to serve a feed from.
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String
+        guard version?.hasPrefix("0.0.") == true else {
+            updater.checkForUpdates(nil)
+            return
+        }
+        checkingUpdates = true
+        Task {
+            defer { checkingUpdates = false }
+            let url = URL(string: "https://api.github.com/repos/michaelhball/bunny-doctor/releases/latest")!
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+            request.httpMethod = "HEAD"
+            let response = try? await URLSession.shared.data(for: request).1
+            if (response as? HTTPURLResponse)?.statusCode == 404 {
+                let alert = NSAlert()
+                alert.messageText = "No public release yet"
+                alert.informativeText = "Updates will appear here once the first release is published."
+                NSApp.activate(ignoringOtherApps: true)
+                alert.runModal()
+            } else {
+                updater.checkForUpdates(nil)
+            }
+        }
     }
     func profile(_ sender:NSMenuItem) -> Profile? {
         store.profiles.first { $0.id.uuidString == sender.representedObject as? String }

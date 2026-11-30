@@ -15,6 +15,8 @@
 
 Click the bunny stethoscope icon in the menu bar to see each search’s status. A green dot means the last check succeeded. A red dot means it failed. Open the search’s submenu for guidance. Monitoring retries automatically. After two consecutive failures unrelated to connectivity, the submenu and Settings offer a GitHub report for you to review. Connection failures show a reminder to check your internet. The draft includes the latest error summary, category, count and app version. Recognized errors include details such as an HTTP status code. Unrecognized errors use a generic summary to keep personal data out of the public issue. You review and submit it yourself. A successful check clears the failure count.
 
+The menu shows your installed version and build number. **Automatic Updates** is on by default. Sparkle checks for signed Mac releases in the background and can install a downloaded update when you quit. Choose **Check for Updates…** to update sooner, or turn off **Automatic Updates** for manual checks.
+
 ## Linux CLI download
 
 Starting with the first public release (v0.1.0), [Releases](https://github.com/michaelhball/bunny-doctor/releases) includes a standalone CLI for GNU/Linux. Run `uname -m` to choose **x86_64** (Intel/AMD) or **aarch64** (ARM64). The archive includes Python. Keep the extracted directory together. The packaged builds target glibc-based distributions and are tested on Ubuntu 24.04 with system CA certificates and timezone data installed.
