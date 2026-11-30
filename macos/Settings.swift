@@ -84,6 +84,7 @@ struct Editor: View {
     @State private var picking = false
     @State private var resumeSave: Bool?
     @State private var advanced = false
+    @State private var editingCalendar = false
     @State private var showingExample = false
     var live: Profile? { store.profiles.first { $0.id == draft.id } }
     var busy: Bool { working || store.busy.contains(draft.id) }
@@ -143,10 +144,48 @@ struct Editor: View {
                 }
                 if let live { p.copyMonitoringState(from: live) }
                 try store.saveSettings(p); password = ""; draft = p; saved(p.id)
+                editingCalendar = false
                 feedback = testEmail ? "Test email sent. Settings saved." : "Settings saved."
             } catch { feedback = error.localizedDescription }
         }
     }
+    @ViewBuilder private var calendarFields: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Copy the link from your browser").font(.headline)
+            Text("1. In the browser where you use Doctolib, open your doctor’s profile and start booking. Choose the location, insurance, patient status and visit reason when asked.")
+            Text("2. Stop at the calendar, before choosing a time. Press ⌘L, then ⌘C to copy the full address. Paste the full address below and save. If the address omits the calendar ID, the app will open the dates page to find it.")
+        }.fixedSize(horizontal: false, vertical: true)
+        LabeledContent("Booking link") {
+            TextField("Booking link", text: Binding(get: { draft.bookingURL }, set: setBookingLink),
+                      prompt: Text("Paste the dates-page address"))
+                .labelsHidden().textFieldStyle(.roundedBorder)
+            Button("Paste") { pasteBookingLink() }
+        }
+        DisclosureGroup("Example with Dr Moreau", isExpanded: $showingExample) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Imagine booking a first consultation with Dr Moreau in Berlin. Once you reach the dates, the address contains /booking/availabilities followed by your selections.")
+                Text(verbatim: "https://www.doctolib.de/berlin/example-dr-moreau/booking/availabilities?placeId=practice-123&motiveIds%5B%5D=456&agenda_ids%5B%5D=789")
+                    .font(.system(.caption, design: .monospaced))
+                Text("Fictional doctor and IDs. Paste the address from your own calendar.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.frame(maxWidth: .infinity, alignment: .leading)
+             .fixedSize(horizontal: false, vertical: true)
+        }
+        VStack(alignment: .leading, spacing: 5) {
+            Button("Choose calendar…") { resumeSave = nil; picking = true }
+            Text("You can also use the app’s separate browser. Make the same booking choices there, then click Use this calendar to fill in the link for you.")
+                .font(.callout).foregroundStyle(.secondary)
+        }.fixedSize(horizontal: false, vertical: true)
+        DisclosureGroup("Calendar request URL (advanced)", isExpanded: $advanced) {
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Use this if the booking link is missing calendar details. On the same dates page, open your browser’s developer tools, select Network and reload. Find availabilities.json and copy its Request URL, including the query string.")
+                    .font(.callout)
+                TextField("Request URL", text: $draft.availabilityURL,
+                          prompt: Text("Paste only the availabilities.json URL"))
+            }.fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
@@ -188,39 +227,23 @@ struct Editor: View {
                     TextField("Config name", text: $draft.name, prompt: Text("e.g. Family doctor"))
                 }
                 Section("Booking calendar") {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Copy the link from your browser").font(.headline)
-                        Text("1. In the browser where you use Doctolib, open your doctor’s profile and start booking. Choose the location, insurance, patient status and visit reason when asked.")
-                        Text("2. Stop at the calendar, before choosing a time. Press ⌘L, then ⌘C to copy the full address. Paste the full address below and save. If the address omits the calendar ID, the app will open the dates page to find it.")
-                    }.fixedSize(horizontal: false, vertical: true)
-                    LabeledContent("Booking link") {
-                        TextField("Booking link", text: Binding(get: { draft.bookingURL }, set: setBookingLink),
-                                  prompt: Text("Paste the dates-page address"))
-                            .labelsHidden().textFieldStyle(.roundedBorder)
-                        Button("Paste") { pasteBookingLink() }
-                    }
-                    DisclosureGroup("Example with Dr Moreau", isExpanded: $showingExample) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Imagine booking a first consultation with Dr Moreau in Berlin. Once you reach the dates, the address contains /booking/availabilities followed by your selections.")
-                            Text(verbatim: "https://www.doctolib.de/berlin/example-dr-moreau/booking/availabilities?placeId=practice-123&motiveIds%5B%5D=456&agenda_ids%5B%5D=789")
-                                .font(.system(.caption, design: .monospaced))
-                            Text("Fictional doctor and IDs. Paste the address from your own calendar.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                         .fixedSize(horizontal: false, vertical: true)
-                    }
-                    VStack(alignment: .leading, spacing: 5) {
-                        Button("Choose calendar…") { resumeSave = nil; picking = true }
-                        Text("You can also use the app’s separate browser. Make the same booking choices there, then click Use this calendar to fill in the link for you.")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }.fixedSize(horizontal: false, vertical: true)
-                    DisclosureGroup("Calendar request URL (advanced)", isExpanded: $advanced) {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Use this if the booking link is missing calendar details. On the same dates page, open your browser’s developer tools, select Network and reload. Find availabilities.json and copy its Request URL, including the query string.")
-                                .font(.callout)
-                            TextField("Request URL", text: $draft.availabilityURL,
-                                      prompt: Text("Paste only the availabilities.json URL"))
-                        }.fixedSize(horizontal: false, vertical: true)
+                    if let live, !live.bookingURL.isEmpty {
+                        if editingCalendar {
+                            calendarFields
+                            Button("Cancel calendar changes") {
+                                draft.bookingURL = live.bookingURL
+                                draft.availabilityURL = live.availabilityURL
+                                editingCalendar = false
+                            }
+                        } else {
+                            LabeledContent {
+                                Button("Change calendar…") { editingCalendar = true }
+                            } label: {
+                                Label("Calendar saved", systemImage: "calendar")
+                            }
+                        }
+                    } else {
+                        calendarFields
                     }
                 }
                 Section("Appointment window") {
