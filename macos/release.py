@@ -9,6 +9,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[1]
 REPO = "michaelhball/bunny-doctor"
@@ -62,6 +63,11 @@ def sign_and_notarize(archive, arch, tag, identity, profile, work, output):
             if stream.read(4) not in MACH_O:
                 continue
         run(*sign, path)
+    framework = app / "Contents/Frameworks/Sparkle.framework"
+    helpers = framework / "Versions/Current"
+    for component in ("XPCServices/Downloader.xpc", "XPCServices/Installer.xpc", "Autoupdate", "Updater.app"):
+        run(*sign, helpers / component)
+    run(*sign, framework)
     run(*sign, app)
     run("codesign", "--verify", "--strict", "--deep", app)
     details = run("codesign", "--display", "--verbose=4", app, capture_output=True, text=True).stderr
@@ -79,6 +85,39 @@ def sign_and_notarize(archive, arch, tag, identity, profile, work, output):
     final = output / f"bunny-doctor-{tag}-{arch}.zip"
     run("ditto", "-c", "-k", "--keepParent", app, final)
     return final
+
+
+def create_update_feed(archive, arch, tag, sdk, work, output):
+    account = "io.github.michaelhball.bunny-doctor.updates"
+    app = work / arch / "bunny doctor.app"
+    with (app / "Contents/Info.plist").open("rb") as stream:
+        info = plistlib.load(stream)
+    base = f"https://github.com/{REPO}/releases"
+    feed = output / f"appcast-{arch}.xml"
+    if (info["SUPublicEDKey"] != read(sdk / "bin/generate_keys", "--account", account, "-p")
+            or info["SUFeedURL"] != f"{base}/latest/download/{feed.name}"
+            or not info.get("SURequireSignedFeed") or not info.get("SUVerifyUpdateBeforeExtraction")):
+        sys.exit(f"The signing key or feed configuration does not match the {arch} build.")
+
+    # Sparkle must see only this CPU's ZIP, even though both builds share a version.
+    staging = work / arch / "update"
+    staging.mkdir()
+    shutil.copyfile(archive, staging / archive.name)
+    run(sdk / "bin/generate_appcast", "--account", account, "--maximum-deltas", "0",
+        "--download-url-prefix", f"{base}/download/{tag}/", "--link", f"{base}/tag/{tag}",
+        "-o", feed, staging)
+    run(sdk / "bin/sign_update", "--account", account, "--verify", feed)
+    namespace = "{http://www.andymatuschak.org/xml-namespaces/sparkle}"
+    item = ET.parse(feed).find("./channel/item")
+    enclosure = item.find("enclosure") if item is not None else None
+    if (enclosure is None or enclosure.get("url") != f"{base}/download/{tag}/{archive.name}"
+            or item.findtext(namespace + "version") != info["CFBundleVersion"]
+            or item.findtext(namespace + "shortVersionString") != tag[1:]
+            or enclosure.get("length") != str(archive.stat().st_size)):
+        sys.exit(f"Invalid update entry in {feed.name}.")
+    run(sdk / "bin/sign_update", "--account", account, "--verify", archive,
+        enclosure.attrib[namespace + "edSignature"])
+    return feed
 
 
 def main():
@@ -101,6 +140,8 @@ def main():
     output.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory() as temp:
         work = Path(temp)
+        sdk = work / "sparkle"
+        run(ROOT / "tools/fetch-sparkle.sh", sdk)
         files = []
         for artifact, arch in (("ARM64", "aarch64"), ("X64", "x86_64")):
             dest = work / f"Linux-{artifact}"
@@ -113,8 +154,9 @@ def main():
             dest = work / artifact
             run("gh", "run", "download", args.run_id, "-R", REPO,
                 "--name", f"bunny-doctor-{artifact}", "--dir", dest)
-            files.append(sign_and_notarize(dest / f"bunny-doctor-{arch}.zip", arch, args.tag,
-                                           identity, profile, work, output))
+            archive = sign_and_notarize(dest / f"bunny-doctor-{arch}.zip", arch, args.tag,
+                                        identity, profile, work, output)
+            files.extend([archive, create_update_feed(archive, arch, args.tag, sdk, work, output)])
         names = [path.name for path in files]
         sums = subprocess.check_output(["shasum", "-a", "256", *names], cwd=output)
         checksum_file = output / "SHA256SUMS.txt"
