@@ -1,18 +1,33 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="49 50 400 400" width="48" height="48">
-  <g transform="translate(-9 1)">
-    <path d="M242 311v36c0 50 29 77 74 77s73-30 73-69v-30" stroke="#796BC3" stroke-width="25" fill="none" stroke-linecap="round" />
-    <path d="M171 208c6 14 10 37 16 55 10 31 29 48 55 48s45-17 55-48c6-18 10-41 16-55" stroke="#796BC3" stroke-width="35" fill="none" stroke-linecap="round" />
-    <g transform="translate(-2.5 18) scale(.84 .84) translate(34 0)">
-      <g transform="translate(-46 0)">
-        <path d="M205.43,253.03 C147.93,198.18 93.13,92.12 146.98,69.26 C200.83,46.41 239.06,159.5 238.57,238.97 Z" fill="#796BC3" />
-        <path d="M202.46,199.97 C194.73,203.26 168.97,172.25 153.88,136.71 C145.3,116.5 146.59,96.59 156.75,92.28 C166.91,87.96 182.12,100.87 190.7,121.08 C205.79,156.62 210.2,196.69 202.46,199.97 Z" fill="#B9ABFF" />
+  <!-- Foreground from the app icon. On light backgrounds, outline its silhouette in the original tile's indigo. -->
+  <defs>
+    <filter id="edge" x="-10%" y="-10%" width="120%" height="120%" color-interpolation-filters="sRGB">
+      <feMorphology in="SourceAlpha" operator="dilate" radius="7" result="rim"/>
+      <feFlood flood-color="#1E3A8A"/>
+      <feComposite in2="rim" operator="in"/>
+      <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <style>
+    .mark { filter: url(#edge); }
+    @media (prefers-color-scheme: dark) { .mark { filter: none; } }
+  </style>
+  <g class="mark">
+    <g transform="translate(-9 1)">
+      <path d="M242 311v36c0 50 29 77 74 77s73-30 73-69v-30" stroke="white" stroke-width="25" fill="none" stroke-linecap="round" />
+      <path d="M171 208c6 14 10 37 16 55 10 31 29 48 55 48s45-17 55-48c6-18 10-41 16-55" stroke="white" stroke-width="35" fill="none" stroke-linecap="round" />
+      <g transform="translate(-2.5 18) scale(.84 .84) translate(34 0)">
+        <g transform="translate(-46 0)">
+          <path d="M205.43,253.03 C147.93,198.18 93.13,92.12 146.98,69.26 C200.83,46.41 239.06,159.5 238.57,238.97 Z" fill="#FFFFFF" />
+          <path d="M202.46,199.97 C194.73,203.26 168.97,172.25 153.88,136.71 C145.3,116.5 146.59,96.59 156.75,92.28 C166.91,87.96 182.12,100.87 190.7,121.08 C205.79,156.62 210.2,196.69 202.46,199.97 Z" fill="#B9ABFF" />
+        </g>
+        <g transform="translate(46 0)">
+          <path d="M273.43,238.97 C272.94,159.5 311.17,46.41 365.02,69.26 C418.87,92.12 364.07,198.18 306.57,253.03 Z" fill="#FFFFFF" />
+          <path d="M309.54,199.97 C301.8,196.69 306.21,156.62 321.3,121.08 C329.88,100.87 345.09,87.96 355.25,92.28 C365.41,96.59 366.7,116.5 358.12,136.71 C343.03,172.25 317.27,203.26 309.54,199.97 Z" fill="#B9ABFF" />
+        </g>
       </g>
-      <g transform="translate(46 0)">
-        <path d="M273.43,238.97 C272.94,159.5 311.17,46.41 365.02,69.26 C418.87,92.12 364.07,198.18 306.57,253.03 Z" fill="#796BC3" />
-        <path d="M309.54,199.97 C301.8,196.69 306.21,156.62 321.3,121.08 C329.88,100.87 345.09,87.96 355.25,92.28 C365.41,96.59 366.7,116.5 358.12,136.71 C343.03,172.25 317.27,203.26 309.54,199.97 Z" fill="#B9ABFF" />
-      </g>
+      <circle cx="389" cy="303" r="39" fill="white" />
+      <circle cx="389" cy="303" r="21" fill="#B9ABFF" />
     </g>
-    <circle cx="389" cy="303" r="39" fill="#796BC3" />
-    <circle cx="389" cy="303" r="21" fill="#B9ABFF" />
   </g>
 </svg>
