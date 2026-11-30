@@ -17,6 +17,8 @@ Click the bunny stethoscope icon in the menu bar to see each search’s status. 
 
 The menu shows the installed version and the result of the latest update check. When a compatible release is available, choose **Update to…** to install it. **Automatic Updates** is on by default. Sparkle can download a signed update in the background and install it when you quit. Open **Settings** to change this preference or check manually.
 
+For details on local storage, email delivery and what to include in a support request, see [Privacy and support](SECURITY.md#privacy-and-support).
+
 ## Linux CLI download
 
 Starting with the first public release (v0.1.0), [Releases](https://github.com/michaelhball/bunny-doctor/releases) includes a standalone CLI for GNU/Linux. Run `uname -m` to choose **x86_64** (Intel/AMD) or **aarch64** (ARM64). The archive includes Python. Keep the extracted directory together. The packaged builds target glibc-based distributions and are tested on Ubuntu 24.04 with system CA certificates and timezone data installed.
