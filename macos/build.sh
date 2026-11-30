@@ -31,8 +31,7 @@ if [[ "${GITHUB_REF_TYPE:-}" == tag ]]; then
   [[ "$GITHUB_REF_NAME" == "v$bundle_version" ]] || { echo "Tag must match v$bundle_version" >&2; exit 1; }
 fi
 "$resources/python/bin/python3" -B -m unittest -v
-codesign --force --deep --sign - "$app"
-codesign --verify --deep --strict "$app"
+python3 macos/sign_bundle.py "$app"
 "$app/Contents/MacOS/AppointmentWatch" --smoke-test
 archive="$scratch/bunny-doctor-$arch.zip"
 ditto -c -k --keepParent "$app" "$archive"

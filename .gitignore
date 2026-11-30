@@ -8,3 +8,9 @@ config.json
 .migs-doctolib*/
 
 dist/
+
+# Local signing identities and Apple API keys
+*.p12
+*.pfx
+*.p8
+*.certSigningRequest
