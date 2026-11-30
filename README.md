@@ -1,4 +1,4 @@
-# bunny-doctor
+# <img src="macos/AppIcon.svg" width="48" height="48" align="absmiddle" alt=""> bunny-doctor
 
 bunny-doctor checks for openings with a doctor you choose on Doctolib Germany. You can run it from the bunny doctor menu bar app on macOS or from the command line on Linux. By default the monitor looks 14 days ahead, includes same-day cancellations, and alerts again only when a strictly earlier time appears. You book the appointment yourself on Doctolib.
 
