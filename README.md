@@ -1,6 +1,6 @@
 # <picture><img src=".github/bunny-stethoscope.svg" width="48" height="48" align="absmiddle" alt=""></picture> <picture><img src=".github/bunny-wordmark.svg" width="194" height="37" align="absmiddle" alt="bunny doctor"></picture>
 
-<!-- Brand color: the README wordmark and the macOS websitePurple accent follow $purple in mhsb/app/static/scss/_vars.scss (#686DE0). Update both when the website accent changes. -->
+<!-- The app icon uses a blood-orange gradient (#96362D to #D26035) with peach details (#FFD399). The README artwork and macOS controls use the same palette. -->
 
 <picture><img src=".github/bunny-wordmark.svg" width="100" height="19" align="texttop" alt="bunny doctor"></picture> checks for openings with a doctor you choose on Doctolib Germany. You can run it from the <picture><img src=".github/bunny-wordmark.svg" width="100" height="19" align="texttop" alt="bunny doctor"></picture> menu bar app on macOS or from the command line on Linux. By default the monitor looks 14 days ahead, includes same-day cancellations, and alerts again only when a strictly earlier time appears. You book the appointment yourself on Doctolib.
 

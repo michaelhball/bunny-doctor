@@ -106,7 +106,7 @@ struct PickerSheet: View {
                 .foregroundStyle(.secondary)
             WebCanvas(browser: browser)
         }.padding().frame(minWidth: 760, minHeight: 560)
-         .tint(.websitePurple)
+         .tint(.bloodOrange)
          .task {
              browser.load(initial)
              guard resolving else { return }

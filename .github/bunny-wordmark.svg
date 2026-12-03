@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="414" height="79" viewBox="0 0 414 79">
 <title>bunny doctor</title>
-<!-- Fraunces, weight 650, optical size 36. Keep the fill in sync with $purple in mhsb/app/static/scss/_vars.scss. -->
+<!-- Fraunces, weight 650, optical size 36. -->
 <defs>
 <g>
 <g id="glyph-0-0">
@@ -34,7 +34,8 @@
 </g>
 </g>
 </defs>
-<g fill="#686DE0">
+<style>@media (prefers-color-scheme: dark) { .wordmark { fill: #FFD399; } }</style>
+<g class="wordmark" fill="#96362D">
 <use xlink:href="#glyph-0-0" x="0" y="62.59375"/>
 <use xlink:href="#glyph-0-1" x="38.84375" y="62.59375"/>
 <use xlink:href="#glyph-0-2" x="78.9375" y="62.59375"/>

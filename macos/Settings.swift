@@ -3,8 +3,12 @@ import ServiceManagement
 import Sparkle
 
 extension Color {
-    // The accent used on mhsb.me (#686DE0).
-    static let websitePurple = Color(.sRGB, red: 104.0 / 255, green: 109.0 / 255, blue: 224.0 / 255)
+    static let bloodOrange = Color(nsColor: NSColor(name: nil) { appearance in
+        if appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua {
+            return NSColor(srgbRed: 1, green: 211.0 / 255, blue: 153.0 / 255, alpha: 1)
+        }
+        return NSColor(srgbRed: 150.0 / 255, green: 54.0 / 255, blue: 45.0 / 255, alpha: 1)
+    })
 }
 
 struct SettingsView: View {
@@ -76,14 +80,14 @@ struct SettingsView: View {
                     .id(p.id)
             } else {
                 VStack(spacing: 18) {
-                    Image(systemName: "calendar.badge.clock").font(.system(size: 52)).foregroundStyle(Color.websitePurple)
+                    Image(systemName: "calendar.badge.clock").font(.system(size: 52)).foregroundStyle(Color.bloodOrange)
                     Text("Your appointment configs").font(.largeTitle.bold())
                     Text("Save a doctor’s calendar and get an alert when an earlier appointment opens.")
                         .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 330)
                     Button("Create a config", action: newConfig).buttonStyle(.borderedProminent)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        }.frame(minWidth: 800, minHeight: 565).tint(.websitePurple)
+        }.frame(minWidth: 800, minHeight: 565).tint(.bloodOrange)
         .onChange(of: store.selection) { selected in
             if let pending, selected != pending.id { self.pending = nil }
         }
